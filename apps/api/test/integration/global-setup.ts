@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import pg from 'pg';
 import type { TestProject } from 'vitest/node';
 import { randomKey } from '../support.js';
@@ -14,6 +16,7 @@ declare module 'vitest' {
 }
 
 const apiDirectory = fileURLToPath(new URL('../../', import.meta.url));
+const envFile = fileURLToPath(new URL('../../../../.env', import.meta.url));
 const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
 
 /** Runs the Prisma CLI against the test database. Throws if it fails. */
@@ -37,7 +40,10 @@ async function query(url: URL, statements: string[]): Promise<void> {
 
 /** Empties the test database, then applies the real migrations to it. */
 export default async function setup(project: TestProject): Promise<void> {
-  const value = process.env.TEST_DATABASE_URL;
+  // Only reads this one setting from .env, so the tests never see the real keys.
+  const value =
+    process.env.TEST_DATABASE_URL ??
+    (existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')).TEST_DATABASE_URL : undefined);
   if (!value) {
     throw new Error(
       'Integration tests need TEST_DATABASE_URL. See "Develop and test" in README.md',

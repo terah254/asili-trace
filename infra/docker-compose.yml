@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: asili_trace
       POSTGRES_USER: asili
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run node infra/init-env.mjs to create .env}
     ports:
       - '127.0.0.1:${DB_HOST_PORT:-5440}:5432'
     volumes:
@@ -22,14 +22,44 @@ services:
       retries: 12
       start_period: 30s
 
+  # Applies database migrations, then exits. The API only starts if this succeeds.
+  migrate:
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://asili:${POSTGRES_PASSWORD}@db:5432/asili_trace
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build:
       context: .
       dockerfile: infra/docker/api.Dockerfile
+      target: runtime
     environment:
       API_HOST: 0.0.0.0
       API_PORT: '4000'
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://asili:${POSTGRES_PASSWORD}@db:5432/asili_trace
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Run node infra/init-env.mjs to generate the keys}
+      APP_ENCRYPTION_KEY_ID: ${APP_ENCRYPTION_KEY_ID:-k1}
+      APP_ENCRYPTION_OLD_KEYS: ${APP_ENCRYPTION_OLD_KEYS:-}
+      APP_HMAC_SECRET: ${APP_HMAC_SECRET:?Run node infra/init-env.mjs to generate the keys}
+      JWT_SECRET: ${JWT_SECRET:?Run node infra/init-env.mjs to generate the keys}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-14}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     init: true
     ports:
       - '127.0.0.1:${API_HOST_PORT:-4000}:4000'
