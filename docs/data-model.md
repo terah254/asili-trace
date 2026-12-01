@@ -1,0 +1,166 @@
+# Data model
+
+This page describes the database as of Milestone 1. The tables are defined in [schema.prisma](../apps/api/prisma/schema.prisma). Rules that Prisma can't describe are in the [SQL migrations](../apps/api/prisma/migrations).
+
+## Conventions
+
+- **IDs:** every ID is a UUIDv7 created by the API, because PostgreSQL 16 can't create them. `config` and `consent_text` use a text key instead.
+- **Times:** every table has `created_at` and `updated_at`. Times are stored in UTC, to the millisecond. Apps will display them in Africa/Nairobi time.
+- **Weights:** kilograms, stored as `numeric(12,3)`. The API sends and receives them as strings, so they never become floating-point numbers.
+- **Locations:** stored as `geometry(Geometry,4326)`, with longitude before latitude. Only raw SQL reads or writes them, and it's always parameterised.
+- **Deleting:** foreign keys stop a record from being deleted while other records use it. The API has no delete endpoints.
+
+## Tables
+
+| Table           | What it holds                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `organisation`  | Cooperatives, processors, exporters and importers                                                                        |
+| `user`          | Staff accounts and roles. Clerks have a PIN hash. Everyone else has an email and password hash                           |
+| `device`        | A clerk's registered phone, with a hash of its secret                                                                    |
+| `session`       | One sign-in, with a fixed end date                                                                                       |
+| `refresh_token` | Refresh token hashes, and when each one was used                                                                         |
+| `farmer`        | Encrypted name, phone and national ID. Phone and ID also have HMACs, for finding duplicates                              |
+| `consent_text`  | The exact wording of each consent version. Append-only                                                                   |
+| `consent`       | Each time a farmer gave consent, and any withdrawal                                                                      |
+| `plot`          | Location, area calculated by PostGIS, how it was captured, status and flags                                              |
+| `delivery`      | Only what's needed to enforce consent. Milestone 3 adds the rest                                                         |
+| `flag`          | Problems found by the checks. Milestone 1 only opens flags. Milestone 3 adds explaining and resolving them               |
+| `event`         | The payload and hash for each change. Append-only, except that Milestone 4 can set `anchor_batch_id` once                |
+| `audit_log`     | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it |
+| `config`        | Settings a partner must confirm. Every value is currently a placeholder                                                  |
+
+Every event and audit entry that belongs to an organisation stores its ID. Admins don't have to belong to an organisation. If an admin doesn't, events about that admin's account don't either.
+
+The other tables in SPEC section 5 will be added by the milestone that first uses them:
+
+| Milestone | Tables                                           |
+| --------- | ------------------------------------------------ |
+| M3        | `lot`, `lot_input`, `transformation`, `dispatch` |
+| M4        | `anchor_batch`, `event_proof`                    |
+| M5        | `quality_test`                                   |
+| M6        | `compliance_check`                               |
+| M7        | `payment`                                        |
+
+## Rules enforced by the database
+
+The API checks these rules first and returns clear errors. The database is the backstop.
+
+- **Consent:** triggers refuse a plot or delivery if the farmer has no active consent. They lock the consent record, so a withdrawal either waits for the new record or prevents it. A farmer can only have one active consent.
+- **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text` and `event`. The only exception is adding an event to its anchoring batch, once.
+- **Accounts:** everyone except admins must belong to an organisation. Clerks have a PIN and no email or password. Everyone else has an email and password and no PIN. Emails are always lowercase.
+- **Plots:** the location must be valid and match how it was captured: a point with no area, or a polygon with an area. A plot with a mocked location must have the status `rejected`.
+- **Deliveries:** the weight must be more than zero.
+
+The triggers protect against bugs in the API, but not against a database administrator. The database owner can turn them off. Milestone 8 should give the API a separate database account with fewer permissions. Anchoring events from Milestone 4 will make later changes to them detectable.
+
+## Personal data
+
+### Encryption
+
+Farmers' names, phone numbers and national IDs are encrypted by the API with AES-256-GCM. Each value is stored as:
+
+```text
+v1.<key id>.<iv>.<ciphertext and tag>
+```
+
+- **Key changes:** the key ID shows which key encrypted the value. To change keys, use a new ID and keep the old key in `APP_ENCRYPTION_OLD_KEYS`. New values use the new key, and old values can still be read. Nothing re-encrypts old values yet, so keep old keys.
+- **Moved values:** each value is tied to its record and field. If it's copied to another record or field, it can't be decrypted.
+
+Staff names and emails aren't encrypted. Member numbers, gender and plot locations aren't encrypted either, but the API only shows them to the farmer's own cooperative and admins.
+
+### HMACs
+
+`HMAC-SHA256(APP_HMAC_SECRET, value)` replaces personal values in events and is used to find duplicates. The same value always gives the same HMAC, so values are put into one form first. Phone numbers must look like `+254700000000`. National IDs are trimmed and changed to capital letters.
+
+**Changing the HMAC secret isn't supported yet.** New HMACs wouldn't match existing ones. Duplicate checks would miss existing farmers, and old event HMACs couldn't be checked against the original values.
+
+## Events and hashes
+
+`recordChange` in [changes.ts](../apps/api/src/changes.ts) saves the event and audit entry in the same database transaction as the change. If any of them can't be saved, none are. Sign-in activity only creates audit entries, because it doesn't change traceability records.
+
+Each event hashes a payload like this:
+
+```json
+{
+  "v": 1,
+  "id": "<event id>",
+  "type": "delivery.recorded",
+  "at": "2026-12-01T09:30:00.000Z",
+  "org": "<organisation id, or null>",
+  "entity": { "type": "delivery", "id": "<record id>" },
+  "actor": { "user": "<user id, or null>", "device": "<device id, or null>" },
+  "data": { "weightKg": "12.500", "grade": "AA" }
+}
+```
+
+This example only shows some of the `data` fields. The payload is checked, serialised with [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS) and encoded as UTF-8. `event_hash` is the SHA-256 of those bytes, in lowercase hex. The code is in [packages/shared](../packages/shared/src) and doesn't use any Node.js modules, so Milestone 4's browser verifier can use the same code.
+
+Rules for event data:
+
+- **Numbers** must be whole numbers that JavaScript can store exactly. Weights, areas and GPS accuracy are strings with a fixed number of decimal places. This keeps them unchanged in `jsonb`.
+- **Plain JSON only:** the hashing code rejects values such as dates and `undefined`, instead of converting or dropping them.
+- **Personal data** must never be readable. Member numbers, names, phone numbers, national IDs, emails and exact locations are replaced by HMACs.
+- **Gender** is left out, not turned into an HMAC. It has so few values that matching HMACs would group farmers by gender.
+- **Location HMACs** use the RFC 8785 form of the plot's GeoJSON, exactly as the API returns it.
+
+Record IDs are included, so one farmer's events can be linked to each other. Event data isn't public yet. Before Milestone 4 makes it public, check that the IDs, times, collection points and other free text don't identify anyone.
+
+The tests use the sample object, sorting sample and expected bytes from the RFC, plus all the number samples in its Appendix B. They also check a hash calculated separately in Python, and recalculate hashes from data stored in the database.
+
+## Plot area and checks
+
+PostGIS calculates a polygon's area in hectares with `ST_Area(geometry::geography) / 10000`. This measures on the WGS 84 ellipsoid, not in degrees. Points have no area. The client can't supply an area.
+
+Coordinates are rounded to 9 decimal places (about 0.1 mm) before they're checked. Outer rings are stored anticlockwise.
+
+Invalid boundaries, such as ones that cross themselves or have no area, are refused with a 422 error. Other problems are saved as flags:
+
+| Rule              | Checks for                                                          | Severity | Plot status |
+| ----------------- | ------------------------------------------------------------------- | -------- | ----------- |
+| `mocked_location` | The phone reported a mocked location. No other check is run         | High     | `rejected`  |
+| `plot_overlap`    | Overlap with another farmer's polygon above the limit               | High     | `flagged`   |
+| `area_too_large`  | Area above the maximum                                              | High     | `flagged`   |
+| `area_too_small`  | Area below the minimum, or too small to show in four decimal places | Medium   | `flagged`   |
+| `gps_accuracy`    | GPS accuracy worse than the limit                                   | Medium   | `flagged`   |
+
+Rejected plots can't be used for deliveries. Flagged plots still can, because Milestone 3 adds the rules for resolving flags.
+
+**Overlap** is a percentage of the smaller plot, so a small plot inside a large one counts as 100%. Each new polygon is compared with other farmers' polygons in every cooperative, except rejected ones. The flag only lists matching plots from the same cooperative. For other cooperatives, it doesn't name the cooperative or plot, or give the size of the overlap. Points aren't compared.
+
+**Duplicate farmers** are flagged when a phone number (medium) or national ID (high) matches another farmer in any cooperative. The message doesn't say which farmer or cooperative.
+
+Plot overlap checks run one at a time across the whole platform, and so do duplicate checks. This makes sure that records saved at the same moment are compared, but it may need changing when there's a lot of traffic.
+
+Not included yet:
+
+- Walking speed is part of Milestone 2, because it needs a time for each point.
+- Protected areas are optional in the spec, and no map layer has been chosen.
+
+## Settings
+
+Plot limits come from the `config` table. There are no fallback values in the code: if a setting is missing or invalid, plots can't be saved. Every value below is a **placeholder** marked `TODO(confirm-with-partner)` and `confirmed_by_partner = false`:
+
+| Key                    | Placeholder |
+| ---------------------- | ----------- |
+| `plot.min_area_ha`     | 0.01        |
+| `plot.max_area_ha`     | 20          |
+| `plot.max_overlap_pct` | 10          |
+| `gps.max_accuracy_m`   | 20          |
+
+The consent text `draft-0-en` is also a placeholder. It can't be edited or deleted, and **must not be used with real farmers**. Approved English and Swahili text must be added as new versions.
+
+There's no endpoint for changing settings or consent text yet. For now, add new values with a migration so there's a record of the change. Admin screens should also save an event and audit entry.
+
+## Changing the database
+
+1. Edit `schema.prisma`, then add a new migration. Don't edit a migration once it has been released.
+2. To see the SQL for a schema change, set `DATABASE_URL` to an up-to-date local database, then run this from `apps/api`:
+
+   ```sh
+   pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script
+   ```
+
+3. Review the SQL, put it in a new folder in `prisma/migrations`, and add any extra rules by hand.
+4. Run the tests. They apply every migration to an empty PostGIS database and check that the result matches `schema.prisma`.
+
+If `DATABASE_URL` isn't set, `prisma migrate diff` in version 7.10.1 prints nothing and still reports success. Don't rely on its exit code alone. The test also looks for "No difference detected".

@@ -1,0 +1,84 @@
+# Data processing register
+
+This page lists the personal data the software handles as of Milestone 1, to support Kenya's Data Protection Act 2019. Update it whenever that changes.
+
+> **Draft, not legal advice.** The software team wrote this from what the code does. Before using real data, each pilot partner needs to confirm or complete everything marked `TODO(confirm-with-partner)` with a data protection adviser. **Don't use the system with real farmers until then.**
+
+## Who is responsible
+
+| Topic                              | Status                                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Data controller                    | `TODO(confirm-with-partner)`: the spec says cooperatives own the data, so each pilot cooperative is expected to be a controller |
+| Data processor                     | `TODO(confirm-with-partner)`: expected to be whoever runs the platform, with a written agreement with each cooperative          |
+| Registration with the regulator    | `TODO(confirm-with-partner)`: check whether each organisation must register with the Office of the Data Protection Commissioner |
+| Contact for questions and requests | `TODO(confirm-with-partner)`                                                                                                    |
+| Impact assessment                  | `TODO(confirm-with-partner)`: check whether one is needed, given the use of national IDs and exact farm locations               |
+
+## Processing activities
+
+The lawful basis hasn't been confirmed for any of these. Where an adviser needs to decide, the table gives a starting point only. The software requires farmer consent, but that alone doesn't decide the legal basis. It also doesn't decide what can be kept after consent is withdrawn.
+
+| #   | Activity                   | Whose data | Personal data                                                                                      | Purpose                                                        | Lawful basis: `TODO(confirm-with-partner)`           |
+| --- | -------------------------- | ---------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------- |
+| 1   | Farmer register            | Farmers    | Name, member number, optional phone, national ID and gender                                        | Identify members, support traceability and find duplicates     | Consent is the starting point                        |
+| 2   | Consent records            | Farmers    | Text version, channel, times, and which staff member recorded it                                   | Show what was agreed and respect withdrawals                   | Confirm, including for records kept after withdrawal |
+| 3   | Plot mapping               | Farmers    | Exact location, area, capture time, GPS accuracy, and which device and user                        | Show where the crop was grown and find incorrect or fake plots | Consent is the starting point                        |
+| 4   | Deliveries                 | Farmers    | Crop, weight, grade, time, collection point, and which clerk                                       | Link the crop to its origin                                    | Consent is the starting point                        |
+| 5   | Flags                      | Farmers    | Rule, severity and a message without personal details                                              | Help staff review possible errors and fraud                    | Confirm                                              |
+| 6   | Staff accounts and devices | Staff      | Name, role, email, hashed password or PIN, phone label, sign-in times and lockouts                 | Control access                                                 | Confirm, including how staff are told                |
+| 7   | Events and audit log       | Everyone   | Record and user IDs, device IDs, times, HMACs, hashes, and event details such as collection points | Show who changed what, and make tampering detectable later     | Confirm, including for records kept after withdrawal |
+
+National ID and gender are optional. **Before the pilot, decide whether each is needed at all.** If not, don't collect it. Location data could reveal where a family lives, so treat it as sensitive even if the law doesn't class it that way.
+
+Each flag only says that a record needs checking. It isn't proof that anyone did something wrong. A mocked location is the only problem that blocks something automatically: deliveries can't be linked to that plot. Staff need a fair process to review and correct flags. The review screens are planned for Milestone 3.
+
+## Who can see the data
+
+| Data                                                 | Who can see it through the API                          |
+| ---------------------------------------------------- | ------------------------------------------------------- |
+| Farmers, consent, plots, exact locations, deliveries | Clerks and managers in that cooperative, and all admins |
+| Staff accounts and registered phones                 | Managers in that organisation, and all admins           |
+| Events, audit log and consent text                   | Nobody. There are no endpoints for these yet            |
+
+- **Other roles:** auditors, processors and exporters can't see any of this yet. Auditors and importers only get access when lots can be shared with them, from Milestone 3.
+- **Other cooperatives:** the API returns the same "not found" error for another cooperative's record as for one that doesn't exist. A duplicate or overlap flag may come from a record in another cooperative. It doesn't name the record or cooperative, but it does show that a match exists somewhere. Partners must agree to this before the pilot.
+- **Database access:** anyone with direct access to the database can read everything that isn't encrypted or hashed, including exact locations.
+- **Other companies:** Milestone 1 doesn't send personal data to other companies or to any blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding SMS, USSD, M-Pesa, Whisp or Hedera.
+
+## Security measures
+
+- Farmers' names, phone numbers and national IDs are encrypted with AES-256-GCM. Each value stores its key ID.
+- Personal details in events are replaced by HMACs or left out. **HMACs aren't anonymous.** Anyone with the secret can check whether a value matches, and record IDs still link events together. Events may still be personal data.
+- Passwords and PINs are hashed with Argon2id. Refresh tokens and phone secrets are stored as SHA-256 hashes.
+- Every request checks the user's role and organisation. Five wrong passwords or PINs lock the account for 15 minutes.
+- The API has rate limits, security headers, a list of websites allowed to use it, and strict input checks. It tells browsers not to store responses. It doesn't log request bodies or sign-in tokens, but its logs do include client IP addresses.
+- The database won't save a plot or delivery for a farmer without active consent. The audit log, events and consent text are protected from changes, except by the database owner.
+
+Before the pilot, add encrypted connections (HTTPS and database TLS), encrypted disks and backups, secure key storage, a separate database account with fewer permissions, and a process for handling data breaches. Plot locations aren't encrypted by the API because PostGIS needs to read them, so disk encryption matters most for them.
+
+## Farmers' rights
+
+| Request            | What the system does now                                                                                                                                                                       | Still needed                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Withdraw consent   | Staff record it when a farmer asks. New plots and deliveries are refused straight away. Existing records are kept, and the withdrawal is recorded as an event. The system doesn't send SMS yet | USSD withdrawal (Milestone 3). Confirm which records can be kept and for how long                        |
+| See their data     | Staff can look up a farmer's details, consent, flags, plots and deliveries using separate endpoints                                                                                            | One copy to give the farmer, steps for confirming their identity, and a deadline for replying            |
+| Correct their data | Staff can correct a farmer's details, even after consent is withdrawn. Each change is added to the audit log. Plots and deliveries can't be corrected                                          | Plot and delivery corrections that keep the original record                                              |
+| Delete their data  | Not available                                                                                                                                                                                  | `TODO(confirm-with-partner)`: decide what must be deleted, what can be kept and how to keep events valid |
+| Copy or move data  | Not available                                                                                                                                                                                  | Cooperative data export in CSV and GeoJSON (SPEC section 6)                                              |
+| Object or complain | Not available in the system                                                                                                                                                                    | `TODO(confirm-with-partner)`: a process, including how to complain to the regulator                      |
+
+Staff have similar rights. The system can deactivate staff accounts, but staff can't change their own details, password or PIN yet.
+
+## How long data is kept
+
+`TODO(confirm-with-partner)`: **nothing is deleted automatically, and no retention periods have been set.** Decide them for each activity above, plus logs and backups, before collecting real data. Include records kept after consent is withdrawn. Expired sign-in sessions are also kept for now.
+
+## Before using real farmer data
+
+- [ ] Confirm who is responsible, the lawful basis for each activity, and any registration or impact assessment.
+- [ ] Add approved English and Swahili consent text as new versions. `draft-0-en` is only a placeholder. Add a way to record which language was explained and how people who can't read agree.
+- [ ] Decide whether national ID and gender are needed, and get partners to agree to the checks between cooperatives.
+- [ ] Decide what's kept and for how long, and what happens after consent is withdrawn. This includes records captured offline before the withdrawal and uploaded after it.
+- [ ] Choose hosting and complete the security work above. Test restoring both backups and encryption keys.
+- [ ] Write the steps for farmer and staff requests, complaints and data breaches.
+- [ ] Confirm every placeholder setting.

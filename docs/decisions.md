@@ -2,6 +2,66 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 1 (2 December 2026)
+
+### Packages and tools
+
+1. **Prisma 7.10.1, not 8.** npm's `latest` tag for `prisma` points to 8.0.0-rc.36, a release candidate whose API may still change. Its command-line tool also doesn't read `schema.prisma`. Prisma's [release status page](https://www.prisma.io/docs/orm/release-status) says to pin both `prisma` and `@prisma/client` to 7 to stay on that version. All Prisma packages here are pinned to 7.10.1. Run the pinned copy with `pnpm exec prisma`, because `npx prisma` outside this project installs version 8.
+2. **Prisma install scripts stay blocked.** We reviewed both. The one in `@prisma/engines` prepares the schema engine, but Prisma also downloads it the first time it's needed. The one in `prisma` runs checks before installing. Prisma works without either. The Docker `migrate` image downloads the engine when it's built, not when it starts.
+3. **`migrate diff` can fail without reporting an error.** If there's no database URL, it prints nothing and still reports success. The test that compares the database with the schema therefore also looks for "No difference detected".
+4. **Other packages.**
+   - `canonicalize` for RFC 8785. Its maintainer, Samuel Erdtman, co-wrote the RFC. It drops `undefined` and converts dates, so our code refuses anything that isn't plain JSON first.
+   - `@noble/hashes` for SHA-256, because it also works in the browser (needed in M4).
+   - `@node-rs/argon2` for password hashing. It includes ready-built binaries, so it doesn't need an install script. We use OWASP's minimum Argon2id settings: 19 MiB of memory, 2 passes and 1 thread.
+   - `jose` for signed tokens, and `uuid` for UUIDv7 IDs.
+   - Fastify's own plugins for security headers, CORS and rate limits. Rate limits are kept in memory, so running more than one API process needs a shared store.
+
+5. **Security fix for `effect`.** Prisma 7.10.1's command-line tool uses `effect` 3.20.0, which has a high-severity advisory ([GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw)). It isn't in the API image and never handles user input, but it is in the `migrate` image. `pnpm-workspace.yaml` uses 3.22.5 for that tool instead, and migrations and the schema check pass with it. `pnpm audit` now finds nothing. Remove the override when Prisma updates.
+
+### Data and privacy
+
+6. **Locations are HMAC'd in events.** M4 makes event payloads public, and a plain hash could be matched by guessing coordinates. The downside is that only someone with the secret can check a location against its event. Consider this again for the M6 evidence pack.
+7. **Gender is left out of events.** It has so few values that matching HMACs would group farmers by gender.
+8. **Coordinates have 9 decimal places**, or about 0.1 mm. PostGIS's GeoJSON stops at 15 decimal places, and full-precision positions near the equator can need more. Without rounding, location HMACs would depend on how PostGIS rounds its output. The EUDR export needs at least 6.
+9. **Encrypted values are tied to their record and field,** so a copied value can't be decrypted elsewhere. Their key ID is part of the stored text: `v1.<key id>.<iv>.<ciphertext and tag>`. Old keys can still decrypt, but nothing re-encrypts old values yet. Changing the HMAC secret isn't supported.
+10. **`consent_text` table.** The spec only asks for a version number. This append-only table also keeps the exact wording, and consent events include its hash. The only text so far is a placeholder.
+11. **Staff can only record in-person consent.** USSD consent will be recorded by M3's USSD endpoint, so staff can't enter it by hand. New consent must also be given after the last withdrawal, so an old form can't undo one.
+12. **Consent is checked by the API and the database.** Both lock the consent record until the new plot or delivery is saved. Consent changes lock the farmer with `FOR NO KEY UPDATE`, because `FOR UPDATE` caused a deadlock with plot saves in our tests.
+13. **Consent is checked when a record reaches the server.** A record captured before a withdrawal but uploaded after it is refused. This is the safest choice for now, but M2's offline app needs a partner decision.
+14. **Corrections still work after consent is withdrawn,** so farmers' details can be put right.
+
+### Plots and checks
+
+15. **Plots with problems are saved and flagged**, so there's a record of the attempt. Only invalid boundaries are refused. Mocked locations are saved as `rejected` and can't be used for deliveries. Flagged plots still can, because M3 adds the rules for resolving flags.
+16. **Overlap is a percentage of the smaller plot.** Otherwise, a small plot inside a large one might not be flagged.
+17. **Overlap and duplicate checks cover all cooperatives.** This finds the same plot or farmer registered twice, as the spec asks. Flags don't name a record from another cooperative or give the size of an overlap. They still show that a match exists, so partners need to agree to this.
+18. **Points have no area.** They aren't included in overlap checks, and only their GPS accuracy and mocked location are checked. M3's yield limit will need another way to handle them.
+19. **GPS captures must include their accuracy.** Otherwise, leaving it out would avoid the check. Hand-drawn polygons don't have one. The server works out which phone was used, so the client can't choose it. Walking-speed checks need a time for each point, so they're part of M2. Protected areas are optional in the spec and no map layer has been chosen.
+20. **Flags have their own table and events now,** because the spec says every flag must be an event. Explaining and resolving flags are part of M3.
+21. **Settings have no fallback values.** If one is missing, plots can't be saved. Otherwise, a check could silently use a number nobody approved. Every value is a placeholder.
+22. **Checks that compare records run one at a time.** A database lock makes sure that two overlapping plots, or duplicate farmers, saved at the same moment are compared. This may need changing when there's a lot of traffic.
+
+### Access and sign-in
+
+23. **Another cooperative's records return 404, not 403,** so a response never shows that a record exists.
+24. **Admins can read but not add cooperative data.** They can read every cooperative's records, as the spec allows, but can't add farmers, consent, plots or deliveries. They don't have to belong to an organisation, because none of the spec's organisation types fits the platform operator.
+25. **Auditors, processors and exporters can't see cooperative data yet.** The spec gives them access through shared lots, which arrive in M3.
+26. **Each phone belongs to one clerk.** Clerks sign in with the phone's secret and a 6-digit PIN. If clerks need to share phones, this will have to change.
+27. **The API checks sessions on every request.** This costs one database query, but role changes, deactivated accounts and revoked phones take effect on the next request.
+28. **Reusing a refresh token ends the session,** because the token may have been stolen. If the connection drops before a new token arrives, the user has to sign in again. M2 needs to handle this in the field app.
+29. **Five wrong passwords or PINs lock the account for 15 minutes.** Someone who knows a manager's email could keep locking their account. Clerks are safer, because wrong PINs only count if the phone's secret is right. Review this in M8.
+30. **Refresh tokens are sent in the request and response body** so the field app can use them. Before the web app adds sign-in, decide whether it should use secure, HTTP-only cookies instead.
+31. **The first admin is created on the command line,** and only when no admin is active. This also restores access if every admin has been deactivated. The password isn't passed as an argument, where other users could see it.
+32. **Sign-in activity is audited but doesn't create events,** because it doesn't change traceability records. Sign-ins with an unknown email or phone, or the wrong phone secret, aren't audited, because the person isn't known.
+
+### Setup and tests
+
+33. **`infra/init-env.mjs` creates `.env`.** `.env.example` can't contain usable keys, but the API won't start without them. The script generates blank keys and never changes existing values.
+34. **Integration tests never skip.** They fail if there's no database, so a missing one can't look like a pass. They delete everything in their database, so its name must end in `_test`.
+35. **Migrations run in their own container,** and the API only starts if they succeed. The API image doesn't include the Prisma command-line tool.
+36. **The database can't protect itself from its owner.** The API connects as the database owner, who can turn off the append-only triggers. M8 should give the API its own account with fewer permissions.
+37. **PostGIS reads constraint text.** A check written as `ST_GeometryType("geometry") = 'ST_Point'` made the `geometry_columns` view list every plot as a point, which could hide polygons in GIS tools. The check now puts the value first, and a test covers this.
+
 ## Milestone 0 (1 December 2026)
 
 1. **Milestone 0 came first.** Milestone 1 was requested, but the project only contained `SPEC.md`. The project owner chose to build Milestone 0 and stop, in line with rule 1.

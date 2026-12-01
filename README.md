@@ -2,41 +2,68 @@
 
 Asili Trace is an open-source platform that will prove where a lot of Kenyan coffee or macadamia came from, from farmer delivery to export. The full plan is in [SPEC.md](SPEC.md).
 
-**Status: Milestone 0 (foundations).** The services start and report their health. There are no farmer, traceability or Hedera features yet, so don't use it with real data.
+**Status: Milestone 1 (data model, sign-in, farmers, consent and plots).** The API can register farmers with their consent, map and check plots, and record basic deliveries. It also creates a hashed event for each change. There are no field app, web dashboard or Hedera features yet.
+
+**Don't use it with real farmers.** The consent text and plot limits are placeholders, and the [data processing register](docs/data-processing-register.md) lists what still needs to be decided.
 
 ## What's in this repository
 
-| Folder            | Contents                                                                |
-| ----------------- | ----------------------------------------------------------------------- |
-| `apps/api`        | API (TypeScript, Fastify)                                               |
-| `apps/web`        | Web app (Next.js)                                                       |
-| `apps/field`      | Placeholder for the field app, planned for Milestone 2                  |
-| `services/ml`     | ML service (Python 3.12, FastAPI)                                       |
-| `packages/shared` | Types and Zod schemas shared by the TypeScript packages                 |
-| `infra`           | Docker Compose services and Dockerfiles                                 |
-| `docs`            | [Architecture](docs/architecture.md) and [decisions](docs/decisions.md) |
+| Folder            | Contents                                                                      |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `apps/api`        | API (TypeScript, Fastify, Prisma) and database migrations                     |
+| `apps/web`        | Web app (Next.js)                                                             |
+| `apps/field`      | Placeholder for the field app, planned for Milestone 2                        |
+| `services/ml`     | ML service (Python 3.12, FastAPI)                                             |
+| `packages/shared` | Request schemas, RFC 8785 JSON and hashing, shared by the TypeScript packages |
+| `infra`           | Docker Compose services, Dockerfiles and the `.env` setup script              |
+| `docs`            | Documentation, listed below                                                   |
+
+- [Architecture](docs/architecture.md): services, sign-in and API endpoints
+- [Data model](docs/data-model.md): tables, encryption, events, hashing and plot checks
+- [Data processing register](docs/data-processing-register.md): personal data, and what to decide before using real data
+- [Decisions](docs/decisions.md): choices made, and why
 
 ## Run everything with Docker
 
-You need Docker with Compose v2.20 or newer.
+You need Node.js 24 and Docker with Compose v2.20 or newer. Run these commands from the repository root.
 
-1. Copy `.env.example` to `.env`. The placeholder values work for local testing, but change `POSTGRES_PASSWORD` before using the database for anything else. The password is set only when the database is first created.
-2. From the repository root, run:
+1. Create `.env` and generate its keys:
+
+   ```sh
+   node infra/init-env.mjs
+   ```
+
+   If you already have a `.env`, this only adds missing settings and fills in blank keys. It never changes existing values. The default database password is only for local testing. To use your own, change it in `.env` before the next step, because it's only set when the database is first created.
+
+   **Back up the keys in `.env` securely.** Without `APP_ENCRYPTION_KEY`, encrypted personal data can't be read.
+
+2. Start everything:
 
    ```sh
    docker compose up --build
    ```
 
+   This also applies the database migrations. The API only starts if they succeed.
+
 3. Check the services:
 
-   | Service  | Address                        | Expected result                   |
-   | -------- | ------------------------------ | --------------------------------- |
-   | API      | <http://localhost:4000/health> | `{"status":"ok","service":"api"}` |
-   | ML       | <http://localhost:8100/health> | `{"status":"ok","service":"ml"}`  |
-   | Web      | <http://localhost:3000>        | The Asili Trace home page         |
-   | Database | `localhost:5440`               | PostgreSQL 16 with PostGIS        |
+   | Service  | Address                        | Expected result                                         |
+   | -------- | ------------------------------ | ------------------------------------------------------- |
+   | API      | <http://localhost:4000/health> | `{"status":"ok","service":"api"}`                       |
+   | API      | <http://localhost:4000/ready>  | The same result, which also means the database is ready |
+   | ML       | <http://localhost:8100/health> | `{"status":"ok","service":"ml"}`                        |
+   | Web      | <http://localhost:3000>        | The Asili Trace home page                               |
+   | Database | `localhost:5440`               | PostgreSQL 16 with PostGIS                              |
 
-The ports are only reachable from your own computer. If one is already in use, change its `*_HOST_PORT` value in `.env`.
+4. Create the first admin. In another terminal, run this and enter a password of at least 12 characters:
+
+   ```sh
+   docker compose exec api node dist/cli/create-admin.js admin@example.org
+   ```
+
+   This only works if no admin is active. The admin can then sign in with `POST /auth/login`, create a cooperative and add its manager. [Architecture](docs/architecture.md#endpoints) lists the endpoints.
+
+The ports are only reachable from your own computer. If one is already in use, change its `*_HOST_PORT` value in `.env`. If you change `DB_HOST_PORT`, also change the port in `DATABASE_URL` and `TEST_DATABASE_URL`.
 
 Run `docker compose down` to stop everything. Your database is kept in a Docker volume. Adding `--volumes` **permanently deletes it**.
 
@@ -45,6 +72,10 @@ Run `docker compose down` to stop everything. Your database is kept in a Docker 
 ### TypeScript
 
 You need Node.js 24 and the pnpm version set in `package.json`. To make `pnpm` available, run `corepack enable`. On Windows, this may need a terminal opened as administrator.
+
+The integration tests need a real PostGIS database. Create `.env` as shown above, then start the local database with `docker compose up --detach --wait db`.
+
+The tests use `TEST_DATABASE_URL` from your environment or `.env`. **They delete everything in that database each time they run**, so its name must end in `_test`. They create it if it doesn't exist, and never use the `asili_trace` database. If they can't connect, they fail. They're never skipped.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -55,6 +86,8 @@ npm test
 pnpm build
 ```
 
+Use `pnpm test:unit` for the tests that don't need a database.
+
 The web end-to-end test needs a build first, then a browser. Install Playwright's browser once:
 
 ```sh
@@ -64,7 +97,13 @@ pnpm test:e2e
 
 You can use an installed browser instead by setting `PLAYWRIGHT_CHANNEL` to `chrome` or `msedge`. To test a site that's already running, set `E2E_BASE_URL`.
 
-For development, build the shared package with `pnpm --filter @asili-trace/shared build`, then start the API with `pnpm --filter @asili-trace/api dev` or the web app with `pnpm --filter @asili-trace/web dev`. Rebuild the shared package after changing it. The API reads environment variables but doesn't load `.env` itself.
+To develop:
+
+1. Run `docker compose run --build --rm migrate` to start the database and apply migrations to `asili_trace`.
+2. Run `pnpm --filter @asili-trace/shared build` and `pnpm generate`. Repeat the first after changing the shared package, and the second after changing `schema.prisma`.
+3. Run `pnpm --filter @asili-trace/api dev` for the API, which reads `.env`, or `pnpm --filter @asili-trace/web dev` for the web app. Before starting the API, stop its Docker container if it's running, because both use port 4000.
+
+To add a migration, see [Changing the database](docs/data-model.md#changing-the-database). Use `pnpm exec prisma` from `apps/api`. Running `npx prisma` outside this project installs an incompatible version.
 
 ### Python
 
@@ -85,8 +124,8 @@ docker build -f infra/docker/ml.Dockerfile --target test .
 
 ## Security and privacy
 
-- Never commit `.env`, keys or real farmer data. `.env.example` must only contain placeholders.
-- Personal data must never be written to the blockchain. See [SPEC.md section 6](SPEC.md#6-privacy-and-security-requirements).
+- Never commit `.env`, keys or real farmer data. `.env.example` must only contain placeholders, and test data must be made up.
+- Never write personal data to the blockchain. See [SPEC.md section 6](SPEC.md#6-privacy-and-security-requirements).
 - Use Hedera testnet only, unless the project owner approves mainnet.
 
 ## License

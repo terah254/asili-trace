@@ -96,8 +96,8 @@ export const registerDeviceSchema = z.strictObject({
 
 // --- Farmers and consent -----------------------------------------------------
 
-/** Kenyan phone number in international format, for example +254712345678. */
-const kenyanPhone = z.string().regex(/^\+254[17]\d{8}$/, 'Must look like +254712345678');
+/** Kenyan phone number in international format, for example +254700000000. */
+const kenyanPhone = z.string().regex(/^\+254[17]\d{8}$/, 'Must look like +254700000000');
 const nationalId = z
   .string()
   .trim()
