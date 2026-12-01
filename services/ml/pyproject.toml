@@ -1,0 +1,36 @@
+[project]
+name = "asili-trace-ml"
+version = "0.0.0"
+description = "Asili Trace ML service"
+license = "Apache-2.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2==2.17.0",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.uv]
+package = false
+required-version = "==0.13.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# Pyflakes, pycodestyle, import order, bugbear, pyupgrade and security checks.
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"] # pytest uses plain assert statements
