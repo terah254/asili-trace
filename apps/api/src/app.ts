@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { v7 as uuidv7 } from 'uuid';
 import { registerAccessControl } from './auth/access.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import type { Config } from './config.js';
@@ -22,6 +23,8 @@ export async function buildApp(config: Config, db: Db): Promise<FastifyInstance>
     // Fastify's built-in logger is pino, which writes structured JSON. Request bodies and headers
     // aren't logged.
     logger: { level: config.LOG_LEVEL },
+    // Saved in the audit log. Fastify's default IDs start again whenever the API restarts.
+    genReqId: () => uuidv7(),
     trustProxy: config.TRUSTED_PROXIES.length > 0 ? config.TRUSTED_PROXIES : false,
   });
 

@@ -59,7 +59,8 @@ describe('events and the audit log', () => {
     });
     expect(audit.map(({ action }) => action)).toEqual(types);
     for (const entry of audit) {
-      expect(entry).toMatchObject({ actorUserId: staff.id, requestId: expect.any(String) });
+      expect(entry.actorUserId).toBe(staff.id);
+      expect(entry.requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/);
       expect(entry.afterHash).toMatch(/^[0-9a-f]{64}$/);
     }
     const update = audit.find(({ action }) => action === 'farmer.updated');
