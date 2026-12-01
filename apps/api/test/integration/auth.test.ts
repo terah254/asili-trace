@@ -269,6 +269,24 @@ describe('signing in', () => {
       expect(events).toBe(1);
     });
 
+    it('are refused for a disabled user or phone, even if the session was not ended', async () => {
+      // Changes the database directly, so only the check on each request can refuse access.
+      const { clerk, device } = await clerkWithDevice();
+      const tokens = (await deviceLogin(device)).json<TokenPair>();
+      const setActive = (active: boolean) =>
+        api.db.user.update({ where: { id: clerk.id }, data: { active } });
+      expect(await canRead(tokens.accessToken)).toBe(true);
+
+      await setActive(false);
+      expect(await canRead(tokens.accessToken)).toBe(false);
+      await setActive(true);
+      expect(await canRead(tokens.accessToken)).toBe(true);
+
+      await api.db.device.update({ where: { id: device.id }, data: { revokedAt: new Date() } });
+      expect(await canRead(tokens.accessToken)).toBe(false);
+      expect((await refresh(tokens.refreshToken)).statusCode).toBe(401);
+    });
+
     it('use the current role, not the role from when the user signed in', async () => {
       const user = await api.user('coop_manager', cooperativeId);
       expect((await api.call(user, 'GET', '/users')).statusCode).toBe(200);

@@ -1,4 +1,8 @@
+import { createPlotSchema } from '@asili-trace/shared';
+import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { lockForCheck, type Tx } from '../../src/db.js';
+import { createPlot } from '../../src/plots.js';
 import {
   Harness,
   offset,
@@ -23,6 +27,37 @@ describe('plots', () => {
     otherClerk = await api.user('clerk', await api.organisation());
   });
   afterAll(() => api.stop());
+
+  const actor = () => ({
+    userId: clerk.id,
+    role: 'clerk' as const,
+    organisationId: clerk.organisationId,
+    deviceId: null,
+    sessionId: uuidv7(),
+  });
+  const source = () => ({ userId: clerk.id, deviceId: null, requestId: null });
+
+  /**
+   * Runs `save` and keeps its transaction open while `request` runs. Checks that the request waits
+   * for the transaction, so the test doesn't rely on the two happening to collide.
+   */
+  async function saveDuring<T>(
+    save: (tx: Tx) => Promise<void>,
+    request: () => Promise<T>,
+  ): Promise<T> {
+    let finished = false;
+    let pending: Promise<T> | undefined;
+    await api.db.$transaction(async (tx) => {
+      await save(tx);
+      pending = request().finally(() => (finished = true));
+      // Avoids an unhandled rejection if the check below fails first.
+      pending.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(finished, 'the request should wait for the open transaction').toBe(false);
+    });
+    if (!pending) throw new Error('The request was not started');
+    return pending;
+  }
 
   const rules = (plot: PlotBody) => plot.flags.map(({ rule }) => rule);
 
@@ -309,14 +344,18 @@ describe('plots', () => {
       expect(rules(mocked)).toEqual(['mocked_location']);
     });
 
-    it('finds overlaps between plots saved at the same time', async () => {
+    it('waits for another plot being saved, so overlaps saved at the same time are found', async () => {
       const geometry = squarePlot(randomPlace(), 100);
-      const farmers = await Promise.all(Array.from({ length: 4 }, () => api.farmer(clerk)));
-      const plots = await Promise.all(
-        farmers.map((farmer) => api.plot(clerk, farmer, { geometry })),
+      const [first, second] = [await api.farmer(clerk), await api.farmer(clerk)];
+      const plot = await saveDuring(
+        async (tx) => {
+          const input = createPlotSchema.parse(api.plotInput({ geometry }));
+          const farmer = await tx.farmer.findUniqueOrThrow({ where: { id: first.id } });
+          await createPlot(tx, api.privacy, actor(), source(), farmer, input);
+        },
+        () => api.plot(clerk, second, { geometry }),
       );
-      const statuses = plots.map(({ status }) => status).sort();
-      expect(statuses).toEqual(['flagged', 'flagged', 'flagged', 'ok']);
+      expect(rules(plot)).toEqual(['plot_overlap']);
     });
   });
 
@@ -379,16 +418,31 @@ describe('plots', () => {
       expect((await patch({ gender: 'female' })).flags).toHaveLength(1);
     });
 
-    it('finds duplicates registered at the same time', async () => {
+    it('waits for another farmer being saved, so duplicates saved at the same time are found', async () => {
       const phone = randomPhone();
-      await Promise.all(Array.from({ length: 3 }, () => api.farmer(clerk, { phone })));
-      const farmers = await api.db.farmer.findMany({
-        where: { phoneHmac: api.privacy.hmac(phone) },
-      });
-      const flags = await api.db.flag.count({
-        where: { entityId: { in: farmers.map(({ id }) => id) }, rule: 'duplicate_phone' },
-      });
-      expect([farmers.length, flags]).toEqual([3, 2]);
+      const farmer = await saveDuring(
+        async (tx) => {
+          await lockForCheck(tx, 'farmers');
+          await tx.farmer.create({
+            data: {
+              id: uuidv7(),
+              cooperativeId: clerk.organisationId ?? '',
+              memberNumber: unique('M'),
+              fullNameEncrypted: 'synthetic',
+              phoneHmac: api.privacy.hmac(phone),
+              createdById: clerk.id,
+            },
+          });
+        },
+        () =>
+          api.ok<{ flags: { rule: string }[] }>(
+            otherClerk,
+            'POST',
+            '/farmers',
+            api.farmerInput({ phone }),
+          ),
+      );
+      expect(farmer.flags.map(({ rule }) => rule)).toEqual(['duplicate_phone']);
     });
   });
 });
