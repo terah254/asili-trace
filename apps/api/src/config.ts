@@ -1,10 +1,116 @@
 import { z } from 'zod';
 
-const configSchema = z.object({
-  API_HOST: z.string().min(1).default('127.0.0.1'),
-  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-});
+const isSet = (value: string) => value.trim() !== '';
+
+/**
+ * 32 random bytes, base64-encoded. Zod normally still runs later object checks after a format
+ * error. `abort` stops that, because those checks need the decoded bytes.
+ */
+const secretKey = z
+  .base64({ abort: true })
+  .transform((value) => Buffer.from(value, 'base64'))
+  .refine((bytes) => bytes.length === 32);
+
+const keyId = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
+
+/** Comma-separated `id:base64` pairs. */
+const oldKeys = z
+  .string()
+  .default('')
+  .transform((value) => value.split(',').filter(isSet))
+  .pipe(
+    z.array(
+      z
+        .string()
+        .transform((entry) => entry.trim().split(':'))
+        .pipe(z.tuple([keyId, secretKey])),
+    ),
+  );
+
+/** Comma-separated exact origins, such as `https://app.example.org`. Wildcards aren't allowed. */
+const origins = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .filter(isSet)
+      .map((origin) => origin.trim()),
+  )
+  .pipe(
+    z.array(
+      z
+        .url({ protocol: /^https?$/ })
+        .refine((value) => URL.canParse(value) && new URL(value).origin === value),
+    ),
+  );
+
+/** Comma-separated IP addresses or CIDR ranges. */
+const addressList = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .filter(isSet)
+      .map((address) => address.trim()),
+  )
+  .pipe(z.array(z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()])));
+
+const configSchema = z
+  .object({
+    API_HOST: z.string().min(1).default('127.0.0.1'),
+    API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+
+    APP_ENCRYPTION_KEY: secretKey,
+    /** Saved with every encrypted value. Use a new ID whenever the key changes. */
+    APP_ENCRYPTION_KEY_ID: keyId.default('k1'),
+    /** Retired keys, only used to decrypt existing values. */
+    APP_ENCRYPTION_OLD_KEYS: oldKeys,
+    APP_HMAC_SECRET: secretKey,
+    JWT_SECRET: secretKey,
+    ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+
+    CORS_ORIGINS: origins,
+    /** Proxies allowed to set the client's address. Empty means X-Forwarded-For is ignored. */
+    TRUSTED_PROXIES: addressList,
+    /** Requests allowed per minute from one address. */
+    RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
+    /** A lower limit for each sign-in route. */
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
+  })
+  .superRefine((config, context) => {
+    // Reusing a key for two purposes means that one leak breaks both.
+    const keys: [string, Buffer][] = [
+      ['APP_ENCRYPTION_KEY', config.APP_ENCRYPTION_KEY],
+      ['APP_HMAC_SECRET', config.APP_HMAC_SECRET],
+      ['JWT_SECRET', config.JWT_SECRET],
+      ...config.APP_ENCRYPTION_OLD_KEYS.map(([, key]): [string, Buffer] => [
+        'APP_ENCRYPTION_OLD_KEYS',
+        key,
+      ]),
+    ];
+    keys.forEach(([name, key], index) => {
+      if (keys.slice(0, index).some(([, earlier]) => earlier.equals(key))) {
+        context.addIssue({ code: 'custom', path: [name], message: 'Key is used twice' });
+      }
+    });
+
+    const ids = [config.APP_ENCRYPTION_KEY_ID, ...config.APP_ENCRYPTION_OLD_KEYS.map(([id]) => id)];
+    if (new Set(ids).size !== ids.length) {
+      context.addIssue({
+        code: 'custom',
+        path: ['APP_ENCRYPTION_OLD_KEYS'],
+        message: 'Key ID is used twice',
+      });
+    }
+  });
 
 export type Config = z.infer<typeof configSchema>;
 
@@ -15,7 +121,7 @@ export type Config = z.infer<typeof configSchema>;
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const result = configSchema.safeParse(env);
   if (!result.success) {
-    const names = [...new Set(result.error.issues.map((issue) => issue.path.join('.')))];
+    const names = [...new Set(result.error.issues.map((issue) => String(issue.path[0])))];
     throw new Error(`Invalid environment variables: ${names.join(', ')}`);
   }
   return result.data;
