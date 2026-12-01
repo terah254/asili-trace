@@ -18,6 +18,10 @@ RUN pnpm --filter @asili-trace/api deploy --prod /out
 # Applies database migrations, then exits. Building this stage also downloads Prisma's schema
 # engine, so it isn't downloaded when the container starts.
 FROM build AS migrate
+# Prisma checks the OpenSSL version to choose the right engine. Without OpenSSL, it has to guess.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /repo/apps/api
 RUN node_modules/.bin/prisma version
 USER node
