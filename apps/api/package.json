@@ -8,17 +8,30 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "prisma generate && tsc -p tsconfig.build.json",
     "dev": "tsx watch src/server.ts",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
     "start": "node dist/server.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@asili-trace/shared": "workspace:*",
+    "@fastify/cors": "11.4.3",
+    "@fastify/helmet": "13.2.0",
+    "@fastify/rate-limit": "11.3.0",
+    "@node-rs/argon2": "2.2.2",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "fastify": "5.12.8",
+    "jose": "6.2.19",
+    "uuid": "14.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
+    "prisma": "7.10.1",
     "tsx": "4.23.15"
   }
 }

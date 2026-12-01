@@ -18,6 +18,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "canonicalize": "5.1.0",
     "zod": "4.6.7"
   }
 }

@@ -10,6 +10,8 @@ savePrefix: ''
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 
-# Dependency install scripts are blocked unless set to true here. esbuild works without its script.
+# Dependency install scripts are blocked unless set to true here. See docs/decisions.md.
 allowBuilds:
   esbuild: false
+  prisma: false
+  '@prisma/engines': false
