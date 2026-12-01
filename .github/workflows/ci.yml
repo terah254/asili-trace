@@ -21,6 +21,24 @@ jobs:
     name: TypeScript checks, tests and web end-to-end
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      db:
+        # Keep this the same as the image in infra/docker-compose.yml.
+        image: postgis/postgis:16-3.6@sha256:d07ce3f06f657b6516c7511412232e97174d7e9dcf4c9fe520109b682b44a201
+        env:
+          POSTGRES_USER: asili
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 127.0.0.1:5440:5432
+        # Uses TCP because the image's temporary setup server only listens on a Unix socket.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U asili"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      # A temporary database that only exists for this job.
+      TEST_DATABASE_URL: postgresql://asili:ci-only@127.0.0.1:5440/asili_trace_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,13 +95,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cp .env.example .env
+      - run: node infra/init-env.mjs
       - run: docker compose up --build --detach --wait --wait-timeout 180
       - name: Check the health endpoints, web page and PostGIS
         run: |
           curl --fail --silent --show-error http://127.0.0.1:4000/health | jq --exit-status '. == {"status":"ok","service":"api"}'
           curl --fail --silent --show-error http://127.0.0.1:8100/health | jq --exit-status '. == {"status":"ok","service":"ml"}'
           curl --fail --silent --show-error --output /dev/null http://127.0.0.1:3000/
+          curl --fail --silent --show-error http://127.0.0.1:4000/ready | jq --exit-status '. == {"status":"ok","service":"api"}'
           docker compose exec -T db psql -U asili -d asili_trace -v ON_ERROR_STOP=1 -tAc 'SELECT postgis_full_version()'
+      - name: Create an admin, sign in and call a protected endpoint
+        shell: bash # Also stops if any command in a pipeline fails.
+        run: |
+          api=http://127.0.0.1:4000
+          email=ci-admin@example.test
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "$password" | docker compose exec -T api node dist/cli/create-admin.js "$email"
+          token="$(jq --null-input --arg email "$email" --arg password "$password" '{$email, $password}' \
+            | curl --fail --silent --show-error --json @- "$api/auth/login" \
+            | jq --exit-status --raw-output .accessToken)"
+          echo "::add-mask::$token"
+          curl --fail --silent --show-error --header "Authorization: Bearer $token" "$api/organisations" \
+            | jq --exit-status '. == {"items":[]}'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$api/organisations")" = 401
       - if: failure()
         run: docker compose ps --all && docker compose logs --no-color
