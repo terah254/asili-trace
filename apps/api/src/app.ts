@@ -1,14 +1,78 @@
 import type { HealthResponse } from '@asili-trace/shared';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { registerAccessControl } from './auth/access.js';
+import { registerAuthRoutes } from './auth/routes.js';
 import type { Config } from './config.js';
+import type { AppContext } from './context.js';
+import type { Db } from './db.js';
+import { ApiError, registerErrorHandling } from './errors.js';
+import { Privacy } from './privacy.js';
+import { registerDeliveryRoutes } from './routes/deliveries.js';
+import { registerFarmerRoutes } from './routes/farmers.js';
+import { registerOrganisationRoutes } from './routes/organisations.js';
+import { registerPlotRoutes } from './routes/plots.js';
+import { registerUserRoutes } from './routes/users.js';
 
 /** Builds the API without listening on a port, so tests can call it in-process. */
-export function buildApp(config: Pick<Config, 'LOG_LEVEL'>): FastifyInstance {
-  // Fastify's built-in logger is pino, which writes structured JSON.
-  const app = Fastify({ logger: { level: config.LOG_LEVEL } });
+export async function buildApp(config: Config, db: Db): Promise<FastifyInstance> {
+  const app = Fastify({
+    // Fastify's built-in logger is pino, which writes structured JSON. Request bodies and headers
+    // aren't logged.
+    logger: { level: config.LOG_LEVEL },
+    trustProxy: config.TRUSTED_PROXIES.length > 0 ? config.TRUSTED_PROXIES : false,
+  });
+
+  // These apply to every route, so they must be registered first.
+  await app.register(helmet, {
+    // The API only returns JSON, so a browser never needs to load anything from it.
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+    },
+  });
+  await app.register(cors, {
+    origin: config.CORS_ORIGINS,
+    methods: ['GET', 'POST', 'PATCH'],
+    allowedHeaders: ['Authorization', 'Content-Type'],
+  });
+  await app.register(rateLimit, { max: config.RATE_LIMIT_MAX, timeWindow: '1 minute' });
+  registerErrorHandling(app);
+  registerAccessControl(app, db, config);
+
+  // Responses can contain personal data or tokens, so nothing may store them.
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header('cache-control', 'no-store');
+  });
 
   // Liveness only: reports that the process can serve requests, not that its dependencies are up.
-  app.get('/health', async (): Promise<HealthResponse> => ({ status: 'ok', service: 'api' }));
+  app.get(
+    '/health',
+    { config: { access: 'public', rateLimit: false } },
+    async (): Promise<HealthResponse> => ({ status: 'ok', service: 'api' }),
+  );
+
+  // Readiness: the database is reachable, and PostGIS and the migrated tables are there.
+  app.get('/ready', { config: { access: 'public' } }, async (request): Promise<HealthResponse> => {
+    try {
+      await db.$queryRaw`SELECT postgis_lib_version(), (SELECT count(*) FROM "config")`;
+    } catch (error) {
+      // Only the error type, because database messages can include connection details.
+      request.log.warn({ errorName: error instanceof Error ? error.name : 'unknown' }, 'not ready');
+      throw new ApiError(503, 'not_ready', 'The database is not ready');
+    }
+    return { status: 'ok', service: 'api' };
+  });
+
+  const context: AppContext = { config, db, privacy: new Privacy(config) };
+  registerAuthRoutes(app, context);
+  registerOrganisationRoutes(app, context);
+  registerUserRoutes(app, context);
+  registerFarmerRoutes(app, context);
+  registerPlotRoutes(app, context);
+  registerDeliveryRoutes(app, context);
 
   return app;
 }
