@@ -2,9 +2,12 @@ pnpm-lock.yaml
 dist
 .next
 next-env.d.ts
+apps/api/src/generated
 playwright-report
 test-results
 services/ml
+# Test vectors copied unchanged from RFC 8785
+packages/shared/test/fixtures
 LICENSE
 # The specification is the owner's document; tooling must not rewrite it.
 SPEC.md

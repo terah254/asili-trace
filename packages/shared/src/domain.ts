@@ -1,0 +1,194 @@
+import { z } from 'zod';
+
+// These lists must match the database enums. An API test checks that they do.
+export const organisationTypes = ['cooperative', 'processor', 'exporter', 'importer'] as const;
+export const userRoles = [
+  'clerk',
+  'coop_manager',
+  'processor',
+  'exporter',
+  'auditor',
+  'admin',
+] as const;
+export const crops = ['coffee', 'macadamia'] as const;
+export const consentChannels = ['in_person', 'ussd'] as const;
+export const captureMethods = ['point', 'walked_polygon', 'drawn_polygon'] as const;
+export const genders = ['female', 'male', 'other'] as const;
+
+export type OrganisationType = (typeof organisationTypes)[number];
+export type UserRole = (typeof userRoles)[number];
+export type Crop = (typeof crops)[number];
+export type ConsentChannel = (typeof consentChannels)[number];
+export type CaptureMethod = (typeof captureMethods)[number];
+
+const shortText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    // PostgreSQL can't store NUL, and RFC 8785 doesn't allow lone surrogates.
+    .refine((text) => !text.includes('\0') && text.isWellFormed(), 'Contains invalid characters');
+
+/**
+ * A positive decimal sent as a string, so it never passes through a floating-point number.
+ * The digit limits match the database column.
+ */
+const decimalString = (integerDigits: number, scale: number) =>
+  z
+    .string()
+    .regex(
+      new RegExp(`^(0|[1-9]\\d{0,${integerDigits - 1}})(\\.\\d{1,${scale}})?$`),
+      `Must be a positive decimal string with up to ${scale} decimal places`,
+    )
+    .refine((value) => /[1-9]/.test(value), 'Must be more than zero');
+
+const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
+const timestamp = z.iso.datetime({ offset: true });
+
+// --- Sign-in -----------------------------------------------------------------
+
+export const passwordSchema = z.string().min(12).max(128);
+export const pinSchema = z.string().regex(/^\d{6}$/, 'Must be 6 digits');
+
+export const passwordLoginSchema = z.strictObject({
+  email,
+  password: z.string().min(1).max(128),
+});
+
+export const deviceLoginSchema = z.strictObject({
+  deviceId: z.uuid(),
+  deviceSecret: z.string().min(1).max(128),
+  pin: pinSchema,
+});
+
+export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(128) });
+
+// --- Organisations, users and devices ----------------------------------------
+
+export const createOrganisationSchema = z.strictObject({
+  type: z.enum(organisationTypes),
+  name: shortText(200),
+  county: shortText(100),
+});
+
+/** Clerks sign in with a registered device and a PIN. Everyone else uses email and password. */
+export const createUserSchema = z.discriminatedUnion('role', [
+  z.strictObject({
+    role: z.literal('clerk'),
+    organisationId: z.uuid(),
+    name: shortText(200),
+    pin: pinSchema,
+  }),
+  z.strictObject({
+    role: z.enum(['coop_manager', 'processor', 'exporter', 'auditor']),
+    organisationId: z.uuid(),
+    name: shortText(200),
+    email,
+    password: passwordSchema,
+  }),
+]);
+
+export const registerDeviceSchema = z.strictObject({
+  userId: z.uuid(),
+  label: shortText(100),
+});
+
+// --- Farmers and consent -----------------------------------------------------
+
+/** Kenyan phone number in international format, for example +254712345678. */
+const kenyanPhone = z.string().regex(/^\+254[17]\d{8}$/, 'Must look like +254712345678');
+const nationalId = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9]{5,20}$/, 'Must be 5 to 20 letters or digits');
+
+/** USSD consent arrives through Milestone 3's signed callback, so staff can't record it here. */
+export const giveConsentSchema = z.strictObject({
+  textVersion: shortText(50),
+  channel: z.literal('in_person'),
+  givenAt: timestamp,
+});
+
+export const withdrawConsentSchema = z.strictObject({ channel: z.literal('in_person') });
+
+export const registerFarmerSchema = z.strictObject({
+  memberNumber: shortText(50),
+  fullName: shortText(200),
+  phone: kenyanPhone.optional(),
+  nationalId: nationalId.optional(),
+  gender: z.enum(genders).optional(),
+  consent: giveConsentSchema,
+});
+
+/** Corrections to a farmer's details. `null` clears an optional field. */
+export const updateFarmerSchema = z
+  .strictObject({
+    memberNumber: shortText(50).optional(),
+    fullName: shortText(200).optional(),
+    phone: kenyanPhone.nullable().optional(),
+    nationalId: nationalId.nullable().optional(),
+    gender: z.enum(genders).nullable().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, 'Include at least one field to change');
+
+// --- Plots -------------------------------------------------------------------
+
+/** Longitude then latitude, in WGS 84 degrees. */
+const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
+
+const linearRing = z
+  .array(position)
+  .min(4)
+  .max(5000)
+  .refine((ring) => {
+    const first = ring[0];
+    const last = ring.at(-1);
+    return first?.[0] === last?.[0] && first?.[1] === last?.[1];
+  }, 'The first and last positions must be the same');
+
+export const pointSchema = z.strictObject({ type: z.literal('Point'), coordinates: position });
+export const polygonSchema = z.strictObject({
+  type: z.literal('Polygon'),
+  coordinates: z.array(linearRing).min(1).max(20),
+});
+
+export type PlotGeometry = z.infer<typeof pointSchema> | z.infer<typeof polygonSchema>;
+
+const plotFields = {
+  crop: z.enum(crops),
+  /** Phones report long decimals. The API rounds to the column's two decimal places. */
+  gpsAccuracyM: z.number().min(0).max(100_000).optional(),
+  mockedLocation: z.boolean(),
+  capturedAt: timestamp,
+};
+
+export const createPlotSchema = z.discriminatedUnion('captureMethod', [
+  z.strictObject({
+    ...plotFields,
+    captureMethod: z.literal('point'),
+    geometry: pointSchema,
+  }),
+  z.strictObject({
+    ...plotFields,
+    captureMethod: z.enum(['walked_polygon', 'drawn_polygon']),
+    geometry: polygonSchema,
+  }),
+]);
+
+// --- Deliveries --------------------------------------------------------------
+
+export const createDeliverySchema = z.strictObject({
+  farmerId: z.uuid(),
+  plotId: z.uuid(),
+  crop: z.enum(crops),
+  /** Kilograms, matching numeric(12,3). */
+  weightKg: decimalString(9, 3),
+  grade: shortText(50),
+  deliveredAt: timestamp,
+  collectionPoint: shortText(200),
+});
+
+export type CreatePlotInput = z.infer<typeof createPlotSchema>;
+export type CreateDeliveryInput = z.infer<typeof createDeliverySchema>;

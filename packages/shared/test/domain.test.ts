@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { createDeliverySchema, createPlotSchema, registerFarmerSchema } from '../src/index.js';
+
+const square = [
+  [36.95, -0.42],
+  [36.951, -0.42],
+  [36.951, -0.419],
+  [36.95, -0.419],
+  [36.95, -0.42],
+];
+
+const plot = {
+  crop: 'coffee',
+  captureMethod: 'walked_polygon',
+  geometry: { type: 'Polygon', coordinates: [square] },
+  mockedLocation: false,
+  capturedAt: '2026-12-01T09:30:00Z',
+};
+
+describe('createPlotSchema', () => {
+  it('accepts a closed polygon and a point', () => {
+    expect(createPlotSchema.safeParse(plot).success).toBe(true);
+    expect(
+      createPlotSchema.safeParse({
+        ...plot,
+        captureMethod: 'point',
+        geometry: { type: 'Point', coordinates: [36.95, -0.42] },
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['an open ring', { geometry: { type: 'Polygon', coordinates: [square.slice(0, 4)] } }],
+    ['too few positions', { geometry: { type: 'Polygon', coordinates: [square.slice(0, 3)] } }],
+    ['no rings', { geometry: { type: 'Polygon', coordinates: [] } }],
+    ['a polygon recorded as a point', { captureMethod: 'point' }],
+    ['a point recorded as walked', { geometry: { type: 'Point', coordinates: [36.95, -0.42] } }],
+    ['a latitude above 90', { geometry: { type: 'Point', coordinates: [0, 91] } }],
+    ['a missing mocked-location value', { mockedLocation: undefined }],
+    ['an area supplied by the client', { areaHa: '1.0000' }],
+  ])('rejects %s', (_name, change) => {
+    expect(createPlotSchema.safeParse({ ...plot, ...change }).success).toBe(false);
+  });
+});
+
+describe('createDeliverySchema', () => {
+  const delivery = {
+    farmerId: '01939c5e-7a00-7000-8000-000000000001',
+    plotId: '01939c5e-7a00-7000-8000-000000000002',
+    crop: 'coffee',
+    weightKg: '12.5',
+    grade: 'AA',
+    deliveredAt: '2026-12-01T09:30:00+03:00',
+    collectionPoint: 'Synthetic Station 1',
+  };
+
+  it.each(['0.001', '12', '12.5', '999999999.999'])('accepts a weight of %s kg', (weightKg) => {
+    expect(createDeliverySchema.safeParse({ ...delivery, weightKg }).success).toBe(true);
+  });
+
+  it.each(['0', '0.000', '-1', '1.2345', '1e3', '1000000000', '01', '.5', ' 1', 12.5])(
+    'rejects a weight of %j',
+    (weightKg) => {
+      expect(createDeliverySchema.safeParse({ ...delivery, weightKg }).success).toBe(false);
+    },
+  );
+});
+
+describe('registerFarmerSchema', () => {
+  const farmer = {
+    memberNumber: 'M-001',
+    fullName: 'Synthetic Farmer',
+    consent: {
+      textVersion: 'draft-0-en',
+      channel: 'in_person',
+      givenAt: '2026-12-01T09:30:00Z',
+    },
+  };
+
+  it('needs consent', () => {
+    expect(registerFarmerSchema.safeParse(farmer).success).toBe(true);
+    expect(registerFarmerSchema.safeParse({ ...farmer, consent: undefined }).success).toBe(false);
+  });
+
+  it.each(['0712345678', '+254812345678', '+25471234567', '+255712345678'])(
+    'rejects the phone number %s',
+    (phone) => {
+      expect(registerFarmerSchema.safeParse({ ...farmer, phone }).success).toBe(false);
+    },
+  );
+
+  it('puts national IDs into one form, so duplicates match', () => {
+    const parsed = registerFarmerSchema.parse({ ...farmer, nationalId: ' ab12345 ' });
+    expect(parsed.nationalId).toBe('AB12345');
+  });
+
+  it.each([
+    ['NUL characters', 'Bad\0Name'],
+    ['lone surrogates', 'Bad\ud800Name'],
+    ['blank text', '   '],
+  ])('rejects names with %s', (_name, fullName) => {
+    expect(registerFarmerSchema.safeParse({ ...farmer, fullName }).success).toBe(false);
+  });
+});
