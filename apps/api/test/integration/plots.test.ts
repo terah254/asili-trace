@@ -1,4 +1,4 @@
-import { createPlotSchema } from '@asili-trace/shared';
+import { createPlotSchema, MAX_POLYGON_POSITIONS } from '@asili-trace/shared';
 import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lockForCheck, type Tx } from '../../src/db.js';
@@ -356,6 +356,59 @@ describe('plots', () => {
         () => api.plot(clerk, second, { geometry }),
       );
       expect(rules(plot)).toEqual(['plot_overlap']);
+    });
+  });
+
+  describe('time limits', () => {
+    it('stops slow queries and stuck transactions', async () => {
+      const [limits] = await api.db.$queryRaw<unknown[]>`
+        SELECT current_setting('statement_timeout') AS "query",
+          current_setting('idle_in_transaction_session_timeout') AS "idle"`;
+      expect(limits).toEqual({ query: '4s', idle: '10s' });
+    });
+
+    it('returns 503 and saves nothing if another save holds the lock for too long', async () => {
+      const farmer = await api.farmer(clerk);
+      const save = () => api.call(clerk, 'POST', `/farmers/${farmer.id}/plots`, api.plotInput());
+
+      await api.db.$transaction(
+        async (tx) => {
+          await lockForCheck(tx, 'plots');
+          const response = await save();
+          expect(response.statusCode).toBe(503);
+          expect(response.headers['retry-after']).toBe('5');
+          expect(response.json()).toEqual({
+            error: { code: 'busy', message: 'The system is busy. Please try again' },
+          });
+        },
+        { timeout: 20_000 },
+      );
+      expect(await api.db.plot.count({ where: { farmerId: farmer.id } })).toBe(0);
+
+      // Saving works again once the lock is released.
+      expect((await save()).statusCode).toBe(201);
+    });
+
+    it('handles the most complex overlap allowed within the time limit', async () => {
+      // Two combs at right angles cross at the most places for their number of positions.
+      const place = randomPlace();
+      const teeth = Math.floor((MAX_POLYGON_POSITIONS - 4) / 4);
+      const size = 200;
+      const comb = (vertical: boolean) => {
+        const at = (along: number, across: number): Position =>
+          vertical ? offset(place, across, along) : offset(place, along, across);
+        const ring: Position[] = [at(0, 0), at(size, 0)];
+        for (let tooth = teeth - 1; tooth >= 0; tooth -= 1) {
+          const [start, end] = [(tooth * size) / teeth, ((tooth + 0.5) * size) / teeth];
+          ring.push(at(end, 10), at(end, size), at(start, size), at(start, 10));
+        }
+        return { type: 'Polygon', coordinates: [[...ring, at(0, 0)]] };
+      };
+      expect(comb(false).coordinates[0]?.length).toBeGreaterThan(MAX_POLYGON_POSITIONS - 5);
+
+      await api.plot(clerk, await api.farmer(clerk), { geometry: comb(false) });
+      const crossing = await api.plot(clerk, await api.farmer(clerk), { geometry: comb(true) });
+      expect(rules(crossing)).toEqual(['plot_overlap']);
     });
   });
 

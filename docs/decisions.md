@@ -41,26 +41,28 @@ Choices made where the spec was unclear, or where current tools and the spec did
 21. **Settings have no fallback values.** If one is missing, plots can't be saved. Otherwise, a check could silently use a number nobody approved. Every value is a placeholder.
 22. **Checks that compare records run one at a time.** A database lock makes sure that two overlapping plots, or duplicate farmers, saved at the same moment are compared. This may need changing when there's a lot of traffic.
 
+23. **Polygons have a size limit and queries have a time limit.** A security review found that two comb-shaped polygons of about 2,400 positions each, which the API allowed, could keep an overlap check running for over 20 seconds. That check holds a lock shared by every cooperative, so one clerk could have blocked plot saves for all of them. Polygons are now limited to 500 positions, and the database stops queries after 4 seconds. These are safety limits, not agronomic ones. Many complex plots in one area could still make new saves there time out, so review this before the pilot.
+
 ### Access and sign-in
 
-23. **Another cooperative's records return 404, not 403,** so a response never shows that a record exists.
-24. **Admins can read but not add cooperative data.** They can read every cooperative's records, as the spec allows, but can't add farmers, consent, plots or deliveries. They don't have to belong to an organisation, because none of the spec's organisation types fits the platform operator.
-25. **Auditors, processors and exporters can't see cooperative data yet.** The spec gives them access through shared lots, which arrive in M3.
-26. **Each phone belongs to one clerk.** Clerks sign in with the phone's secret and a 6-digit PIN. If clerks need to share phones, this will have to change.
-27. **The API checks sessions on every request.** This costs one database query, but role changes, deactivated accounts and revoked phones take effect on the next request.
-28. **Reusing a refresh token ends the session,** because the token may have been stolen. If the connection drops before a new token arrives, the user has to sign in again. M2 needs to handle this in the field app.
-29. **Five wrong passwords or PINs lock the account for 15 minutes.** Someone who knows a manager's email could keep locking their account. Clerks are safer, because wrong PINs only count if the phone's secret is right. Review this in M8.
-30. **Refresh tokens are sent in the request and response body** so the field app can use them. Before the web app adds sign-in, decide whether it should use secure, HTTP-only cookies instead.
-31. **The first admin is created on the command line,** and only when no admin is active. This also restores access if every admin has been deactivated. The password isn't passed as an argument, where other users could see it.
-32. **Sign-in activity is audited but doesn't create events,** because it doesn't change traceability records. Sign-ins with an unknown email or phone, or the wrong phone secret, aren't audited, because the person isn't known.
+24. **Another cooperative's records return 404, not 403,** so a response never shows that a record exists.
+25. **Admins can read but not add cooperative data.** They can read every cooperative's records, as the spec allows, but can't add farmers, consent, plots or deliveries. They don't have to belong to an organisation, because none of the spec's organisation types fits the platform operator.
+26. **Auditors, processors and exporters can't see cooperative data yet.** The spec gives them access through shared lots, which arrive in M3.
+27. **Each phone belongs to one clerk.** Clerks sign in with the phone's secret and a 6-digit PIN. If clerks need to share phones, this will have to change.
+28. **The API checks sessions on every request.** This costs one database query, but role changes, deactivated accounts and revoked phones take effect on the next request.
+29. **Reusing a refresh token ends the session,** because the token may have been stolen. If the connection drops before a new token arrives, the user has to sign in again. M2 needs to handle this in the field app.
+30. **Five wrong passwords or PINs lock the account for 15 minutes.** Someone who knows a manager's email could keep locking their account. Clerks are safer, because wrong PINs only count if the phone's secret is right. Review this in M8.
+31. **Refresh tokens are sent in the request and response body** so the field app can use them. Before the web app adds sign-in, decide whether it should use secure, HTTP-only cookies instead.
+32. **The first admin is created on the command line,** and only when no admin is active. This also restores access if every admin has been deactivated. The password isn't passed as an argument, where other users could see it.
+33. **Sign-in activity is audited but doesn't create events,** because it doesn't change traceability records. Sign-ins with an unknown email or phone, or the wrong phone secret, aren't audited, because the person isn't known.
 
 ### Setup and tests
 
-33. **`infra/init-env.mjs` creates `.env`.** `.env.example` can't contain usable keys, but the API won't start without them. The script generates blank keys and never changes existing values.
-34. **Integration tests never skip.** They fail if there's no database, so a missing one can't look like a pass. They delete everything in their database, so its name must end in `_test`.
-35. **Migrations run in their own container,** and the API only starts if they succeed. The API image doesn't include the Prisma command-line tool.
-36. **The database can't protect itself from its owner.** The API connects as the database owner, who can turn off the append-only triggers. M8 should give the API its own account with fewer permissions.
-37. **PostGIS reads constraint text.** A check written as `ST_GeometryType("geometry") = 'ST_Point'` made the `geometry_columns` view list every plot as a point, which could hide polygons in GIS tools. The check now puts the value first, and a test covers this.
+34. **`infra/init-env.mjs` creates `.env`.** `.env.example` can't contain usable keys, but the API won't start without them. The script generates blank keys and never changes existing values.
+35. **Integration tests never skip.** They fail if there's no database, so a missing one can't look like a pass. They delete everything in their database, so its name must end in `_test`.
+36. **Migrations run in their own container,** and the API only starts if they succeed. The API image doesn't include the Prisma command-line tool.
+37. **The database can't protect itself from its owner.** The API connects as the database owner, who can turn off the append-only triggers. M8 should give the API its own account with fewer permissions.
+38. **PostGIS reads constraint text.** A check written as `ST_GeometryType("geometry") = 'ST_Point'` made the `geometry_columns` view list every plot as a point, which could hide polygons in GIS tools. The check now puts the value first, and a test covers this.
 
 ## Milestone 0 (1 December 2026)
 

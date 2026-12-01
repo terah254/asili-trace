@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createDeliverySchema, createPlotSchema, registerFarmerSchema } from '../src/index.js';
+import {
+  createDeliverySchema,
+  createPlotSchema,
+  MAX_POLYGON_POSITIONS,
+  registerFarmerSchema,
+} from '../src/index.js';
 
 const square = [
   [36.95, -0.42],
@@ -42,6 +47,26 @@ describe('createPlotSchema', () => {
     ['an area supplied by the client', { areaHa: '1.0000' }],
   ])('rejects %s', (_name, change) => {
     expect(createPlotSchema.safeParse({ ...plot, ...change }).success).toBe(false);
+  });
+});
+
+describe('polygon size', () => {
+  /** A closed ring with exactly this many positions. */
+  const ring = (count: number) => [
+    ...Array.from({ length: count - 1 }, (_, index) => [index / 1e6, 0]),
+    [0, 0],
+  ];
+  const accepts = (...counts: number[]) =>
+    createPlotSchema.safeParse({
+      ...plot,
+      geometry: { type: 'Polygon', coordinates: counts.map(ring) },
+    }).success;
+
+  it('is limited in total, so extra rings cannot get around the limit', () => {
+    expect(accepts(MAX_POLYGON_POSITIONS)).toBe(true);
+    expect(accepts(MAX_POLYGON_POSITIONS + 1)).toBe(false);
+    expect(accepts(MAX_POLYGON_POSITIONS - 4, 4)).toBe(true);
+    expect(accepts(MAX_POLYGON_POSITIONS - 4, 5)).toBe(false);
   });
 });
 

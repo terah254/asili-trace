@@ -131,6 +131,8 @@ Rejected plots can't be used for deliveries. Flagged plots still can, because Mi
 
 Plot overlap checks run one at a time across the whole platform, and so do duplicate checks. This makes sure that records saved at the same moment are compared, but it may need changing when there's a lot of traffic.
 
+**Safety limits:** a polygon can have at most 500 positions, counting all its rings. Complex shapes can make overlap checks very slow, and saves share a lock. Any API query that takes more than 4 seconds, including time spent waiting for a lock, is stopped. The API then returns a 503 error and saves nothing. Milestone 2's field app must simplify longer walks before uploading them. Many complex plots in one area could still make new saves there time out, so review this before the pilot.
+
 Not included yet:
 
 - Walking speed is part of Milestone 2, because it needs a time for each point.

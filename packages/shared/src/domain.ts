@@ -138,10 +138,17 @@ export const updateFarmerSchema = z
 /** Longitude then latitude, in WGS 84 degrees. */
 const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 
+/**
+ * The most positions a polygon can have, counting every ring. This is a safety limit, not an
+ * agronomic one. Comparing two complex shapes can take time proportional to the square of their
+ * size, and larger ones could keep the database busy for too long.
+ */
+export const MAX_POLYGON_POSITIONS = 500;
+
 const linearRing = z
   .array(position)
   .min(4)
-  .max(5000)
+  .max(MAX_POLYGON_POSITIONS)
   .refine((ring) => {
     const first = ring[0];
     const last = ring.at(-1);
@@ -151,7 +158,14 @@ const linearRing = z
 export const pointSchema = z.strictObject({ type: z.literal('Point'), coordinates: position });
 export const polygonSchema = z.strictObject({
   type: z.literal('Polygon'),
-  coordinates: z.array(linearRing).min(1).max(20),
+  coordinates: z
+    .array(linearRing)
+    .min(1)
+    .max(20)
+    .refine(
+      (rings) => rings.reduce((total, ring) => total + ring.length, 0) <= MAX_POLYGON_POSITIONS,
+      `Must have at most ${MAX_POLYGON_POSITIONS} positions in total`,
+    ),
 });
 
 export type PlotGeometry = z.infer<typeof pointSchema> | z.infer<typeof polygonSchema>;

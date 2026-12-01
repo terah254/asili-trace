@@ -51,6 +51,15 @@ export function registerErrorHandling(app: FastifyInstance): void {
         .send({ error: { code: 'conflict', message: 'This record already exists' } });
     }
 
+    // A query or transaction took too long, often while waiting for a lock. Nothing was saved.
+    if (isTimeout(error)) {
+      request.log.warn({ errorName: error.name }, 'database timeout');
+      return reply
+        .code(503)
+        .header('retry-after', '5')
+        .send({ error: { code: 'busy', message: 'The system is busy. Please try again' } });
+    }
+
     // Fastify's own errors, such as invalid JSON, a body that's too large or too many requests.
     if ('statusCode' in error && error.statusCode !== undefined && error.statusCode < 500) {
       const code = error.statusCode === 429 ? 'rate_limited' : 'invalid_request';
@@ -73,6 +82,11 @@ export function registerErrorHandling(app: FastifyInstance): void {
       .code(500)
       .send({ error: { code: 'internal_error', message: 'Something went wrong' } });
   });
+}
+
+/** True if PostgreSQL stopped a query (57014) or Prisma's transaction limit was reached (P2028). */
+function isTimeout(error: Error): boolean {
+  return sqlStateOf(error) === '57014' || ('code' in error && error.code === 'P2028');
 }
 
 /** PostgreSQL's five-character error code, such as 42601 for a syntax error. */

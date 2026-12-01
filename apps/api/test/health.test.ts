@@ -62,6 +62,25 @@ describe('health and readiness without a database', () => {
   });
 });
 
+describe('CORS with no allowed origins', () => {
+  it('allows no websites', async () => {
+    const config = testConfig({ CORS_ORIGINS: '' });
+    const app = await buildApp(config, createDb(config.DATABASE_URL));
+    try {
+      for (const method of ['OPTIONS', 'GET'] as const) {
+        const { headers } = await app.inject({
+          method,
+          url: '/health',
+          headers: { origin: 'https://evil.example', 'access-control-request-method': 'GET' },
+        });
+        expect(headers, method).not.toHaveProperty('access-control-allow-origin');
+      }
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe('rate limits', () => {
   it('limits each address, including on paths that do not exist', async () => {
     const config = testConfig({ RATE_LIMIT_MAX: '2' });
