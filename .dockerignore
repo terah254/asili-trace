@@ -4,6 +4,7 @@
 **/dist
 **/.next
 **/*.tsbuildinfo
+apps/api/src/generated
 **/playwright-report
 **/test-results
 **/.venv

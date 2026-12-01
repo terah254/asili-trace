@@ -11,6 +11,8 @@ dist/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+# Prisma client, created by `pnpm generate`
+apps/api/src/generated/
 coverage/
 playwright-report/
 test-results/

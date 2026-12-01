@@ -1,0 +1,2 @@
+# Records which database the migrations are for. Prisma expects this file in Git.
+provider = "postgresql"

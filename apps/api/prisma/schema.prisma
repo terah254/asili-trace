@@ -1,0 +1,405 @@
+// Tables for Milestone 1. See docs/data-model.md.
+//
+// Prisma can't describe the CHECK constraints, partial indexes and append-only triggers. They are
+// in the SQL migrations. Geometry is only read and written with raw SQL.
+//
+// The API creates UUIDv7 IDs, because PostgreSQL 16 can't.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganisationType {
+  cooperative
+  processor
+  exporter
+  importer
+
+  @@map("organisation_type")
+}
+
+// Farmers don't sign in, so there is no farmer role here.
+enum UserRole {
+  clerk
+  coop_manager
+  processor
+  exporter
+  auditor
+  admin
+
+  @@map("user_role")
+}
+
+enum Crop {
+  coffee
+  macadamia
+
+  @@map("crop")
+}
+
+enum Gender {
+  female
+  male
+  other
+
+  @@map("gender")
+}
+
+enum ConsentChannel {
+  in_person
+  ussd
+
+  @@map("consent_channel")
+}
+
+enum CaptureMethod {
+  point
+  walked_polygon
+  drawn_polygon
+
+  @@map("capture_method")
+}
+
+enum PlotStatus {
+  ok
+  flagged
+  rejected
+
+  @@map("plot_status")
+}
+
+enum ReceiptSmsStatus {
+  not_sent
+  queued
+  sent
+  failed
+
+  @@map("receipt_sms_status")
+}
+
+enum FlagSeverity {
+  low
+  medium
+  high
+
+  @@map("flag_severity")
+}
+
+enum FlagStatus {
+  open
+  explained
+  resolved
+
+  @@map("flag_status")
+}
+
+model Organisation {
+  id        String           @id @db.Uuid
+  type      OrganisationType
+  name      String
+  county    String
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users   User[]
+  devices Device[]
+  farmers Farmer[]
+  flags   Flag[]
+  events  Event[]
+
+  @@unique([type, name])
+  @@map("organisation")
+}
+
+model User {
+  id             String    @id @db.Uuid
+  // Required for every role except admin (CHECK constraint).
+  organisationId String?   @map("organisation_id") @db.Uuid
+  role           UserRole
+  name           String
+  // Always lowercase. Required with passwordHash, except for clerks, who have a pinHash instead
+  // (CHECK constraint).
+  email          String?   @unique
+  passwordHash   String?   @map("password_hash")
+  pinHash        String?   @map("pin_hash")
+  active         Boolean   @default(true)
+  failedLogins   Int       @default(0) @map("failed_logins")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation        Organisation? @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  devices             Device[]      @relation("DeviceOwner")
+  registeredDevices   Device[]      @relation("DeviceRegisteredBy")
+  sessions            Session[]
+  farmersCreated      Farmer[]
+  consentsRecorded    Consent[]     @relation("ConsentRecordedBy")
+  withdrawalsRecorded Consent[]     @relation("WithdrawalRecordedBy")
+  plotsCreated        Plot[]
+  deliveries          Delivery[]
+  flagsResolved       Flag[]
+
+  @@index([organisationId])
+  @@map("user")
+}
+
+/// A clerk's registered phone. It belongs to one clerk.
+model Device {
+  id             String    @id @db.Uuid
+  organisationId String    @map("organisation_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  label          String
+  // SHA-256 is enough here because the secret is 32 random bytes, unlike a password.
+  secretHash     String    @map("secret_hash") @db.Char(64)
+  registeredById String    @map("registered_by") @db.Uuid
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  user         User         @relation("DeviceOwner", fields: [userId], references: [id], onDelete: Restrict)
+  registeredBy User         @relation("DeviceRegisteredBy", fields: [registeredById], references: [id], onDelete: Restrict)
+  sessions     Session[]
+  plots        Plot[]
+
+  @@index([organisationId])
+  @@index([userId])
+  @@map("device")
+}
+
+/// One sign-in. All of its refresh tokens can be revoked together.
+model Session {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  deviceId  String?   @map("device_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  device        Device?        @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@index([deviceId])
+  @@map("session")
+}
+
+/// Only the SHA-256 hash is stored. The token itself is 32 random bytes.
+model RefreshToken {
+  id        String    @id @db.Uuid
+  sessionId String    @map("session_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  // Set when the token is exchanged. Using it again revokes the whole session.
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@index([sessionId])
+  @@map("refresh_token")
+}
+
+/// Encrypted values have the form `v1.<key id>.<iv>.<ciphertext and tag>`.
+model Farmer {
+  id                  String   @id @db.Uuid
+  cooperativeId       String   @map("cooperative_id") @db.Uuid
+  memberNumber        String   @map("member_number")
+  fullNameEncrypted   String   @map("full_name_encrypted")
+  phoneEncrypted      String?  @map("phone_encrypted")
+  nationalIdEncrypted String?  @map("national_id_encrypted")
+  // For finding duplicates without decrypting, and for USSD lookup in Milestone 3.
+  phoneHmac           String?  @map("phone_hmac") @db.Char(64)
+  nationalIdHmac      String?  @map("national_id_hmac") @db.Char(64)
+  gender              Gender?
+  createdById         String   @map("created_by") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  cooperative Organisation @relation(fields: [cooperativeId], references: [id], onDelete: Restrict)
+  createdBy   User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  consents    Consent[]
+  plots       Plot[]
+  deliveries  Delivery[]
+
+  @@unique([cooperativeId, memberNumber])
+  @@index([phoneHmac])
+  @@index([nationalIdHmac])
+  @@map("farmer")
+}
+
+/// The exact wording farmers agree to. A version must never change once it has been used.
+model ConsentText {
+  version   String   @id
+  language  String   @db.Char(2)
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  consents Consent[]
+
+  @@map("consent_text")
+}
+
+/// A partial unique index allows only one active consent (no withdrawal) per farmer.
+model Consent {
+  id                     String          @id @db.Uuid
+  farmerId               String          @map("farmer_id") @db.Uuid
+  textVersion            String          @map("text_version")
+  channel                ConsentChannel
+  givenAt                DateTime        @map("given_at") @db.Timestamptz(3)
+  // Empty when the farmer uses USSD (Milestone 3).
+  recordedById           String?         @map("recorded_by") @db.Uuid
+  withdrawnAt            DateTime?       @map("withdrawn_at") @db.Timestamptz(3)
+  withdrawalChannel      ConsentChannel? @map("withdrawal_channel")
+  withdrawalRecordedById String?         @map("withdrawal_recorded_by") @db.Uuid
+  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  farmer               Farmer      @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  text                 ConsentText @relation(fields: [textVersion], references: [version], onDelete: Restrict)
+  recordedBy           User?       @relation("ConsentRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  withdrawalRecordedBy User?       @relation("WithdrawalRecordedBy", fields: [withdrawalRecordedById], references: [id], onDelete: Restrict)
+
+  @@index([farmerId])
+  @@map("consent")
+}
+
+model Plot {
+  id              String                                @id @db.Uuid
+  farmerId        String                                @map("farmer_id") @db.Uuid
+  crop            Crop
+  geometry        Unsupported("geometry(Geometry,4326)")
+  // Calculated by PostGIS from the geography. Empty for points, which have no area.
+  areaHa          Decimal?                              @map("area_ha") @db.Decimal(14, 4)
+  captureMethod   CaptureMethod                         @map("capture_method")
+  gpsAccuracyM    Decimal?                              @map("gps_accuracy_m") @db.Decimal(8, 2)
+  mockedLocation  Boolean                               @map("mocked_location")
+  captureDeviceId String?                               @map("capture_device_id") @db.Uuid
+  capturedAt      DateTime                              @map("captured_at") @db.Timestamptz(3)
+  status          PlotStatus
+  flags           Json                                  @default("[]")
+  createdById     String                                @map("created_by") @db.Uuid
+  createdAt       DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  farmer        Farmer     @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  captureDevice Device?    @relation(fields: [captureDeviceId], references: [id], onDelete: Restrict)
+  createdBy     User       @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deliveries    Delivery[]
+
+  @@index([farmerId])
+  @@index([geometry], type: Gist)
+  @@map("plot")
+}
+
+/// Only what's needed to enforce consent. Milestone 3 adds the rest, including moisture.
+model Delivery {
+  id               String           @id @db.Uuid
+  farmerId         String           @map("farmer_id") @db.Uuid
+  plotId           String           @map("plot_id") @db.Uuid
+  crop             Crop
+  weightKg         Decimal          @map("weight_kg") @db.Decimal(12, 3)
+  grade            String
+  deliveredAt      DateTime         @map("delivered_at") @db.Timestamptz(3)
+  collectionPoint  String           @map("collection_point")
+  clerkId          String           @map("clerk_id") @db.Uuid
+  receiptSmsStatus ReceiptSmsStatus @default(not_sent) @map("receipt_sms_status")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  plot   Plot   @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  clerk  User   @relation(fields: [clerkId], references: [id], onDelete: Restrict)
+
+  @@index([farmerId])
+  @@index([plotId])
+  @@map("delivery")
+}
+
+/// Milestone 1 only opens flags. Milestone 3 adds explaining and resolving them.
+model Flag {
+  id             String       @id @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  entityType     String       @map("entity_type")
+  entityId       String       @map("entity_id") @db.Uuid
+  rule           String
+  severity       FlagSeverity
+  message        String
+  status         FlagStatus   @default(open)
+  resolvedById   String?      @map("resolved_by") @db.Uuid
+  explanation    String?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  resolvedBy   User?        @relation(fields: [resolvedById], references: [id], onDelete: Restrict)
+
+  @@index([organisationId, status])
+  @@index([entityType, entityId])
+  @@map("flag")
+}
+
+/// Append-only. A trigger allows one change: setting anchor_batch_id once (Milestone 4).
+model Event {
+  id               String   @id @db.Uuid
+  // Empty for platform events, such as creating an admin.
+  organisationId   String?  @map("organisation_id") @db.Uuid
+  type             String
+  entityType       String   @map("entity_type")
+  entityId         String   @map("entity_id") @db.Uuid
+  canonicalPayload Json     @map("canonical_payload")
+  eventHash        String   @unique @map("event_hash") @db.Char(64)
+  anchorBatchId    String?  @map("anchor_batch_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+
+  @@index([organisationId, createdAt])
+  @@index([entityType, entityId])
+  @@map("event")
+}
+
+/// Append-only. It has no foreign keys, so nothing can stop an entry from being written.
+model AuditLog {
+  id             String   @id @db.Uuid
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  actorDeviceId  String?  @map("actor_device_id") @db.Uuid
+  organisationId String?  @map("organisation_id") @db.Uuid
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String   @map("entity_id") @db.Uuid
+  beforeHash     String?  @map("before_hash") @db.Char(64)
+  afterHash      String?  @map("after_hash") @db.Char(64)
+  requestId      String?  @map("request_id")
+  at             DateTime @default(now()) @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([organisationId, at])
+  @@index([entityType, entityId])
+  @@map("audit_log")
+}
+
+model Config {
+  key                String   @id
+  value              Json
+  description        String
+  confirmedByPartner Boolean  @default(false) @map("confirmed_by_partner")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("config")
+}

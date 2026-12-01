@@ -10,6 +10,7 @@ export default defineConfig([
     '**/dist/**',
     '**/.next/**',
     '**/next-env.d.ts',
+    'apps/api/src/generated/**',
     '**/playwright-report/**',
     '**/test-results/**',
     'services/**',
