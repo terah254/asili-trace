@@ -1,0 +1,394 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  Harness,
+  offset,
+  randomPhone,
+  randomPlace,
+  rectanglePlot,
+  squarePlot,
+  unique,
+  type PlotBody,
+  type Position,
+  type TestUser,
+} from './harness.js';
+
+describe('plots', () => {
+  let api: Harness;
+  let clerk: TestUser;
+  let otherClerk: TestUser;
+
+  beforeAll(async () => {
+    api = await Harness.start();
+    clerk = await api.user('clerk', await api.organisation());
+    otherClerk = await api.user('clerk', await api.organisation());
+  });
+  afterAll(() => api.stop());
+
+  const rules = (plot: PlotBody) => plot.flags.map(({ rule }) => rule);
+
+  describe('area', () => {
+    // The expected areas come from width x height, using WGS 84 ellipsoid formulas in the test
+    // helper. PostGIS isn't used to calculate them.
+    it.each<[string, Position, number, number]>([
+      ['1 ha near the equator in Kenya', [36.95, -0.42], 100, 100],
+      ['4.5 ha, above the EUDR polygon threshold', [37.65, -0.05], 150, 300],
+      ['0.25 ha in southern Kenya', [39.2, -4.5], 50, 50],
+      ['1 ha at 60° N, where a degree of longitude is half as long', [10, 60], 100, 100],
+    ])('is within 1% for %s', async (_name, centre, width, height) => {
+      const farmer = await api.farmer(clerk);
+      const plot = await api.plot(clerk, farmer, {
+        geometry: rectanglePlot(centre, width, height),
+      });
+
+      const expected = (width * height) / 10_000;
+      expect(plot.areaHa).toMatch(/^\d+\.\d{4}$/);
+      expect(Math.abs(Number(plot.areaHa) / expected - 1)).toBeLessThan(0.01);
+    });
+
+    it('subtracts holes', async () => {
+      const centre = randomPlace();
+      const outer = squarePlot(centre, 200).coordinates;
+      const hole = squarePlot(centre, 100).coordinates;
+      const plot = await api.plot(clerk, await api.farmer(clerk), {
+        geometry: { type: 'Polygon', coordinates: [...outer, ...hole] },
+      });
+      expect(Number(plot.areaHa)).toBeCloseTo(3, 1);
+    });
+
+    it('is empty for a point', async () => {
+      const plot = await api.plot(clerk, await api.farmer(clerk), {
+        captureMethod: 'point',
+        geometry: { type: 'Point', coordinates: randomPlace() },
+      });
+      expect(plot).toMatchObject({ areaHa: null, status: 'ok', flags: [] });
+    });
+
+    it('cannot be supplied by the client', async () => {
+      const farmer = await api.farmer(clerk);
+      const response = await api.call(
+        clerk,
+        'POST',
+        `/farmers/${farmer.id}/plots`,
+        api.plotInput({ areaHa: '1.0000' }),
+      );
+      expect(response.statusCode).toBe(400);
+    });
+  });
+
+  describe('geometry', () => {
+    it('keeps coordinates to 9 decimal places and puts the outer ring in anticlockwise order', async () => {
+      const square = squarePlot([36.123456789, -0.987654321], 100);
+      const clockwise = { ...square, coordinates: [square.coordinates[0]?.toReversed() ?? []] };
+      const farmer = await api.farmer(clerk);
+      const created = await api.plot(clerk, farmer, { geometry: clockwise });
+
+      expect(created.status).toBe('ok');
+      const [ring = []] = created.geometry.coordinates;
+      const rounded = (positions: Position[]) =>
+        positions.map((position) => position.map((n) => Number(n.toFixed(9))).join()).sort();
+      expect(ring.map((position) => position.join()).sort()).toEqual(
+        rounded(square.coordinates[0] ?? []),
+      );
+      const signedArea = ring.slice(1).reduce((sum, [x, y], index) => {
+        const [previousX = 0, previousY = 0] = ring[index] ?? [];
+        return sum + (previousX * y - x * previousY);
+      }, 0);
+      expect(signedArea).toBeGreaterThan(0);
+
+      expect(await api.ok<PlotBody>(clerk, 'GET', `/plots/${created.id}`)).toEqual(
+        expect.objectContaining({ id: created.id, geometry: created.geometry }),
+      );
+    });
+
+    it('refuses a boundary that crosses itself, without repeating its coordinates', async () => {
+      const [a, b, c, d] = squarePlot(randomPlace(), 100).coordinates[0] ?? [];
+      const farmer = await api.farmer(clerk);
+      const response = await api.call(
+        clerk,
+        'POST',
+        `/farmers/${farmer.id}/plots`,
+        api.plotInput({ geometry: { type: 'Polygon', coordinates: [[a, c, b, d, a]] } }),
+      );
+
+      expect(response.statusCode).toBe(422);
+      expect(response.json()).toEqual({
+        error: {
+          code: 'invalid_geometry',
+          message: 'The plot boundary is not valid: Self-intersection',
+        },
+      });
+    });
+
+    it('refuses a boundary with no area, such as a line', async () => {
+      const start = randomPlace();
+      const end = offset(start, 100, 0);
+      const farmer = await api.farmer(clerk);
+      const response = await api.call(
+        clerk,
+        'POST',
+        `/farmers/${farmer.id}/plots`,
+        api.plotInput({ geometry: { type: 'Polygon', coordinates: [[start, end, end, start]] } }),
+      );
+      expect(response.json()).toMatchObject({ error: { code: 'invalid_geometry' } });
+    });
+  });
+
+  describe('checks', () => {
+    it('accepts a normal plot and rounds its GPS accuracy', async () => {
+      const plot = await api.plot(clerk, await api.farmer(clerk));
+      expect(plot).toMatchObject({ status: 'ok', flags: [], gpsAccuracyM: '4.83' });
+    });
+
+    it('flags areas outside the configured limits', async () => {
+      const farmer = await api.farmer(clerk);
+      const tooSmall = await api.plot(clerk, farmer, { geometry: squarePlot(randomPlace(), 5) });
+      const tooLarge = await api.plot(clerk, farmer, { geometry: squarePlot(randomPlace(), 1000) });
+      // Too small to show up in four decimal places, so its area is saved as 0.
+      const zero = await api.plot(clerk, farmer, { geometry: squarePlot(randomPlace(), 0.1) });
+
+      expect(tooSmall).toMatchObject({ status: 'flagged' });
+      expect(rules(tooSmall)).toEqual(['area_too_small']);
+      expect(tooLarge).toMatchObject({ status: 'flagged' });
+      expect(rules(tooLarge)).toEqual(['area_too_large']);
+      expect(zero).toMatchObject({ status: 'flagged', areaHa: '0.0000' });
+      expect(rules(zero)).toEqual(['area_too_small']);
+    });
+
+    it('flags a polygon covering most of the Earth instead of failing', async () => {
+      const ring: Position[] = [
+        [-179, -89],
+        [179, -89],
+        [179, 89],
+        [-179, 89],
+        [-179, -89],
+      ];
+      // Admins can see all plots, but no one's plot should overlap this one, so it's deleted below.
+      const farmer = await api.farmer(clerk);
+      const response = await api.call(
+        clerk,
+        'POST',
+        `/farmers/${farmer.id}/plots`,
+        api.plotInput({ geometry: { type: 'Polygon', coordinates: [ring] } }),
+      );
+      await api.db.plot.deleteMany({ where: { farmerId: farmer.id } });
+
+      expect(response.statusCode).toBe(201);
+      expect(rules(response.json<PlotBody>())).toContain('area_too_large');
+    });
+
+    it('flags poor GPS accuracy', async () => {
+      const plot = await api.plot(clerk, await api.farmer(clerk), { gpsAccuracyM: 500 });
+      expect(plot.status).toBe('flagged');
+      expect(rules(plot)).toEqual(['gps_accuracy']);
+    });
+
+    it('rejects a mocked location, keeps a record of it, and refuses deliveries from it', async () => {
+      const farmer = await api.farmer(clerk);
+      const plot = await api.plot(clerk, farmer, { mockedLocation: true });
+      expect(plot.status).toBe('rejected');
+      expect(rules(plot)).toEqual(['mocked_location']);
+
+      const response = await api.call(
+        clerk,
+        'POST',
+        '/deliveries',
+        api.deliveryInput(farmer, plot),
+      );
+      expect(response.statusCode).toBe(422);
+      expect(response.json()).toMatchObject({ error: { code: 'plot_rejected' } });
+    });
+
+    it('uses the limits in the config table, which are all unconfirmed placeholders', async () => {
+      const settings = await api.db.config.findMany({ orderBy: { key: 'asc' } });
+      expect(settings.map(({ key }) => key)).toEqual([
+        'gps.max_accuracy_m',
+        'plot.max_area_ha',
+        'plot.max_overlap_pct',
+        'plot.min_area_ha',
+      ]);
+      for (const setting of settings) {
+        expect(setting.confirmedByPartner).toBe(false);
+        expect(setting.description).toMatch(/^PLACEHOLDER\./);
+      }
+    });
+  });
+
+  describe('overlaps', () => {
+    /** A 100 m square, moved east so it covers part of one centred at the same place. */
+    const shifted = (centre: Position, eastM: number) => squarePlot(offset(centre, eastM, 0), 100);
+
+    it("flags an overlap with another farmer's plot above the limit, and says which plot", async () => {
+      const centre = randomPlace();
+      const first = await api.plot(clerk, await api.farmer(clerk), {
+        geometry: squarePlot(centre, 100),
+      });
+      const farmer = await api.farmer(clerk);
+
+      const half = await api.plot(clerk, farmer, { geometry: shifted(centre, 50) });
+      expect(half.status).toBe('flagged');
+      expect(half.flags).toEqual([
+        expect.objectContaining({
+          rule: 'plot_overlap',
+          severity: 'high',
+          relatedIds: [first.id],
+        }),
+      ]);
+    });
+
+    it('accepts small overlaps, shared edges and overlaps between one farmer’s plots', async () => {
+      const centre = randomPlace();
+      const farmer = await api.farmer(clerk);
+      await api.plot(clerk, farmer, { geometry: squarePlot(centre, 100) });
+      const same = await api.plot(clerk, farmer, { geometry: squarePlot(centre, 100) });
+      expect(same.status).toBe('ok');
+
+      const neighbour = await api.farmer(clerk);
+      const small = await api.plot(clerk, neighbour, { geometry: shifted(centre, 95) });
+      expect(small.status).toBe('ok');
+
+      const edge = squarePlot(randomPlace(), 100).coordinates[0] ?? [];
+      const [a, b, c, d] = edge as [Position, Position, Position, Position];
+      const east: Position[] = [b, offset(b, 100, 0), offset(c, 100, 0), c, b];
+      await api.plot(clerk, farmer, {
+        geometry: { type: 'Polygon', coordinates: [[a, b, c, d, a]] },
+      });
+      const touching = await api.plot(clerk, neighbour, {
+        geometry: { type: 'Polygon', coordinates: [east] },
+      });
+      expect(touching.status).toBe('ok');
+    });
+
+    it('flags a small plot inside a large one, whichever was mapped first', async () => {
+      const [centre1, centre2] = [randomPlace(), randomPlace()];
+      const large = (centre: Position) => squarePlot(centre, 400);
+      const small = (centre: Position) => squarePlot(centre, 50);
+
+      await api.plot(clerk, await api.farmer(clerk), { geometry: large(centre1) });
+      await api.plot(clerk, await api.farmer(clerk), { geometry: small(centre2) });
+      const smallSecond = await api.plot(clerk, await api.farmer(clerk), {
+        geometry: small(centre1),
+      });
+      const largeSecond = await api.plot(clerk, await api.farmer(clerk), {
+        geometry: large(centre2),
+      });
+      expect(rules(smallSecond)).toEqual(['plot_overlap']);
+      expect(rules(largeSecond)).toEqual(['plot_overlap']);
+    });
+
+    it('finds overlaps with other cooperatives, without revealing anything about their plots', async () => {
+      const centre = randomPlace();
+      const theirs = await api.plot(otherClerk, await api.farmer(otherClerk), {
+        geometry: squarePlot(centre, 100),
+      });
+      const plot = await api.plot(clerk, await api.farmer(clerk), {
+        geometry: squarePlot(centre, 100),
+      });
+
+      expect(plot.flags).toEqual([
+        {
+          rule: 'plot_overlap',
+          severity: 'high',
+          message: "This plot overlaps another farmer's plot by more than the limit",
+          relatedIds: [],
+        },
+      ]);
+      expect(JSON.stringify(plot)).not.toContain(theirs.id);
+    });
+
+    it('ignores rejected plots, and does not run the overlap check for mocked locations', async () => {
+      const centre = randomPlace();
+      const geometry = squarePlot(centre, 100);
+      await api.plot(clerk, await api.farmer(clerk), { geometry, mockedLocation: true });
+      const real = await api.plot(clerk, await api.farmer(clerk), { geometry });
+      expect(real.status).toBe('ok');
+
+      const mocked = await api.plot(clerk, await api.farmer(clerk), {
+        geometry,
+        mockedLocation: true,
+      });
+      expect(rules(mocked)).toEqual(['mocked_location']);
+    });
+
+    it('finds overlaps between plots saved at the same time', async () => {
+      const geometry = squarePlot(randomPlace(), 100);
+      const farmers = await Promise.all(Array.from({ length: 4 }, () => api.farmer(clerk)));
+      const plots = await Promise.all(
+        farmers.map((farmer) => api.plot(clerk, farmer, { geometry })),
+      );
+      const statuses = plots.map(({ status }) => status).sort();
+      expect(statuses).toEqual(['flagged', 'flagged', 'flagged', 'ok']);
+    });
+  });
+
+  describe('deliveries', () => {
+    it('keep the exact weight, and must match the plot and its crop', async () => {
+      const farmer = await api.farmer(clerk);
+      const plot = await api.plot(clerk, farmer);
+      const post = (change: object) =>
+        api.call(clerk, 'POST', '/deliveries', api.deliveryInput(farmer, plot, change));
+
+      const saved = await post({ weightKg: '999999999.999' });
+      expect(saved.json()).toMatchObject({
+        weightKg: '999999999.999',
+        clerkId: clerk.id,
+        receiptSmsStatus: 'not_sent',
+      });
+      expect((await post({ crop: 'macadamia' })).json()).toMatchObject({
+        error: { code: 'wrong_crop' },
+      });
+      const neighbour = await api.farmer(clerk);
+      expect((await post({ farmerId: neighbour.id })).json()).toMatchObject({
+        error: { code: 'wrong_plot' },
+      });
+      const future = new Date(Date.now() + 3_600_000).toISOString();
+      expect((await post({ deliveredAt: future })).json()).toMatchObject({
+        error: { code: 'time_in_future' },
+      });
+    });
+  });
+
+  describe('duplicate farmers', () => {
+    it('flags the same phone or national ID, including in another cooperative', async () => {
+      const phone = randomPhone();
+      const nationalId = unique('')
+        .replace(/[^a-z0-9]/g, '')
+        .slice(0, 20);
+      const first = await api.farmer(clerk, { phone, nationalId });
+      const second = await api.ok<{ flags: { rule: string; message: string }[] }>(
+        otherClerk,
+        'POST',
+        '/farmers',
+        api.farmerInput({ phone, nationalId: nationalId.toUpperCase() }),
+      );
+
+      expect(second.flags).toEqual([
+        expect.objectContaining({ rule: 'duplicate_phone', severity: 'medium', status: 'open' }),
+        expect.objectContaining({ rule: 'duplicate_national_id', severity: 'high' }),
+      ]);
+      expect(JSON.stringify(second)).not.toContain(first.id);
+    });
+
+    it('flags a duplicate added by a correction, but not again for unrelated changes', async () => {
+      const phone = randomPhone();
+      await api.farmer(clerk, { phone });
+      const farmer = await api.farmer(clerk);
+      const patch = (body: object) =>
+        api.ok<{ flags: unknown[] }>(clerk, 'PATCH', `/farmers/${farmer.id}`, body);
+
+      expect((await patch({ phone })).flags).toHaveLength(1);
+      expect((await patch({ gender: 'female' })).flags).toHaveLength(1);
+    });
+
+    it('finds duplicates registered at the same time', async () => {
+      const phone = randomPhone();
+      await Promise.all(Array.from({ length: 3 }, () => api.farmer(clerk, { phone })));
+      const farmers = await api.db.farmer.findMany({
+        where: { phoneHmac: api.privacy.hmac(phone) },
+      });
+      const flags = await api.db.flag.count({
+        where: { entityId: { in: farmers.map(({ id }) => id) }, rule: 'duplicate_phone' },
+      });
+      expect([farmers.length, flags]).toEqual([3, 2]);
+    });
+  });
+});
