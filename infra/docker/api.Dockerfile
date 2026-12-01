@@ -1,0 +1,24 @@
+# Build from the repository root: docker build -f infra/docker/api.Dockerfile .
+FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS base
+
+FROM base AS build
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /repo
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile --filter asili-trace --filter @asili-trace/api...
+COPY packages/shared packages/shared
+COPY apps/api apps/api
+RUN pnpm --filter @asili-trace/api... run build
+RUN pnpm --filter @asili-trace/api deploy --prod /out
+
+FROM base AS runtime
+ENV NODE_ENV=production
+WORKDIR /srv/api
+COPY --from=build /out ./
+USER node
+EXPOSE 4000
+CMD ["node", "dist/server.js"]

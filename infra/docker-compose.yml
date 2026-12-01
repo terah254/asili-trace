@@ -1,0 +1,82 @@
+# Local development and CI stack. Run it from the repository root, which reads the root .env file.
+# Ports are published on localhost only. Each can be changed in .env if it is already in use.
+services:
+  db:
+    image: postgis/postgis:16-3.6@sha256:d07ce3f06f657b6516c7511412232e97174d7e9dcf4c9fe520109b682b44a201
+    environment:
+      POSTGRES_DB: asili_trace
+      POSTGRES_USER: asili
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+    ports:
+      - '127.0.0.1:${DB_HOST_PORT:-5440}:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Uses TCP because the image's temporary setup server only listens on a Unix socket.
+      # Calling PostGIS also proves that the extension is installed.
+      test:
+        - CMD-SHELL
+        - psql -h 127.0.0.1 -U asili -d asili_trace -tAc 'SELECT postgis_version()'
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: '4000'
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    init: true
+    ports:
+      - '127.0.0.1:${API_HOST_PORT:-4000}:4000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    init: true
+    ports:
+      - '127.0.0.1:${WEB_HOST_PORT:-3000}:3000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  ml:
+    build:
+      context: .
+      dockerfile: infra/docker/ml.Dockerfile
+      target: runtime
+    init: true
+    ports:
+      - '127.0.0.1:${ML_HOST_PORT:-8100}:8000'
+    healthcheck:
+      test:
+        - CMD
+        - .venv/bin/python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  db-data:

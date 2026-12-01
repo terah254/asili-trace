@@ -1,0 +1,6 @@
+# Lets `docker compose up` run from the repository root. The services are defined in infra/.
+name: asili-trace
+
+include:
+  - path: infra/docker-compose.yml
+    project_directory: .
