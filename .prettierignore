@@ -1,0 +1,10 @@
+pnpm-lock.yaml
+dist
+.next
+next-env.d.ts
+playwright-report
+test-results
+services/ml
+LICENSE
+# The specification is the owner's document; tooling must not rewrite it.
+SPEC.md

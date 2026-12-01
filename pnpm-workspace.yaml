@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Record exact versions, not ranges, when adding dependencies (SPEC rule 3).
+savePrefix: ''
+
+# Supply-chain protection: refuse package versions published less than a day ago (in minutes).
+# Strict mode stops pnpm from adding its own exceptions to this file.
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+
+# Dependency install scripts are blocked unless set to true here. esbuild works without its script.
+allowBuilds:
+  esbuild: false

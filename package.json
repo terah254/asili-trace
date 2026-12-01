@@ -1,0 +1,34 @@
+{
+  "name": "asili-trace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Origin-proof platform for Kenyan coffee and macadamia",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "test": "vitest run",
+    "test:e2e": "pnpm --filter @asili-trace/web run test:e2e",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "pnpm --filter @asili-trace/shared run build && pnpm -r run typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.4.6",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}
