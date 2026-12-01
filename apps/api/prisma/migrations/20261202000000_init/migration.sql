@@ -157,7 +157,7 @@ CREATE TABLE "plot" (
     "farmer_id" UUID NOT NULL,
     "crop" "crop" NOT NULL,
     "geometry" geometry(Geometry,4326) NOT NULL,
-    "area_ha" DECIMAL(14,4),
+    "area_ha" DECIMAL(15,4),
     "capture_method" "capture_method" NOT NULL,
     "gps_accuracy_m" DECIMAL(8,2),
     "mocked_location" BOOLEAN NOT NULL,

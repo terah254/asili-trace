@@ -282,7 +282,7 @@ model Plot {
   crop            Crop
   geometry        Unsupported("geometry(Geometry,4326)")
   // Calculated by PostGIS from the geography. Empty for points, which have no area.
-  areaHa          Decimal?                              @map("area_ha") @db.Decimal(14, 4)
+  areaHa          Decimal?                              @map("area_ha") @db.Decimal(15, 4)
   captureMethod   CaptureMethod                         @map("capture_method")
   gpsAccuracyM    Decimal?                              @map("gps_accuracy_m") @db.Decimal(8, 2)
   mockedLocation  Boolean                               @map("mocked_location")

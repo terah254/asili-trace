@@ -156,23 +156,32 @@ export const polygonSchema = z.strictObject({
 
 export type PlotGeometry = z.infer<typeof pointSchema> | z.infer<typeof polygonSchema>;
 
+/** Phones report long decimals. The API rounds to the column's two decimal places. */
+const gpsAccuracyM = z.number().min(0).max(100_000);
+
 const plotFields = {
   crop: z.enum(crops),
-  /** Phones report long decimals. The API rounds to the column's two decimal places. */
-  gpsAccuracyM: z.number().min(0).max(100_000).optional(),
   mockedLocation: z.boolean(),
   capturedAt: timestamp,
 };
 
+/** GPS captures must include their accuracy, so leaving it out can't avoid the accuracy check. */
 export const createPlotSchema = z.discriminatedUnion('captureMethod', [
   z.strictObject({
     ...plotFields,
     captureMethod: z.literal('point'),
     geometry: pointSchema,
+    gpsAccuracyM,
   }),
   z.strictObject({
     ...plotFields,
-    captureMethod: z.enum(['walked_polygon', 'drawn_polygon']),
+    captureMethod: z.literal('walked_polygon'),
+    geometry: polygonSchema,
+    gpsAccuracyM,
+  }),
+  z.strictObject({
+    ...plotFields,
+    captureMethod: z.literal('drawn_polygon'),
     geometry: polygonSchema,
   }),
 ]);

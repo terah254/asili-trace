@@ -55,12 +55,14 @@ CREATE TRIGGER "delivery_require_consent" BEFORE INSERT OR UPDATE OF "farmer_id"
 ALTER TABLE "plot"
   ADD CONSTRAINT "plot_geometry_valid_check"
     CHECK (ST_IsValid("geometry") AND NOT ST_IsEmpty("geometry")),
+  -- The value comes first on purpose. PostGIS reads "geometrytype(column) = 'X'" in a constraint as
+  -- the type of the whole column, so GIS tools would treat every plot as a point.
   ADD CONSTRAINT "plot_geometry_type_check"
     CHECK (
       CASE
         WHEN "capture_method" = 'point'
-          THEN ST_GeometryType("geometry") = 'ST_Point' AND "area_ha" IS NULL
-        ELSE ST_GeometryType("geometry") = 'ST_Polygon' AND "area_ha" IS NOT NULL
+          THEN 'ST_Point' = ST_GeometryType("geometry") AND "area_ha" IS NULL
+        ELSE 'ST_Polygon' = ST_GeometryType("geometry") AND "area_ha" IS NOT NULL
       END
     ),
   -- A spoofed location must never count as a usable plot.

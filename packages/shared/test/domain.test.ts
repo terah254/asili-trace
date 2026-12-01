@@ -13,6 +13,7 @@ const plot = {
   crop: 'coffee',
   captureMethod: 'walked_polygon',
   geometry: { type: 'Polygon', coordinates: [square] },
+  gpsAccuracyM: 4.832,
   mockedLocation: false,
   capturedAt: '2026-12-01T09:30:00Z',
 };
@@ -37,6 +38,7 @@ describe('createPlotSchema', () => {
     ['a point recorded as walked', { geometry: { type: 'Point', coordinates: [36.95, -0.42] } }],
     ['a latitude above 90', { geometry: { type: 'Point', coordinates: [0, 91] } }],
     ['a missing mocked-location value', { mockedLocation: undefined }],
+    ['a GPS capture without its accuracy', { gpsAccuracyM: undefined }],
     ['an area supplied by the client', { areaHa: '1.0000' }],
   ])('rejects %s', (_name, change) => {
     expect(createPlotSchema.safeParse({ ...plot, ...change }).success).toBe(false);

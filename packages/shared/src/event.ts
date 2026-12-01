@@ -7,6 +7,7 @@ export const EVENT_SCHEMA_VERSION = 1;
 export const eventTypes = [
   'organisation.created',
   'user.created',
+  'user.deactivated',
   'device.registered',
   'device.revoked',
   'farmer.registered',
