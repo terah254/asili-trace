@@ -21,6 +21,25 @@ export type Crop = (typeof crops)[number];
 export type ConsentChannel = (typeof consentChannels)[number];
 export type CaptureMethod = (typeof captureMethods)[number];
 
+/**
+ * True if the text has half of a UTF-16 surrogate pair on its own, which RFC 8785 doesn't allow.
+ * Written out instead of using `String.prototype.isWellFormed`, which the field app's JavaScript
+ * engine (Hermes) may not have.
+ */
+export function hasLoneSurrogate(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const shortText = (max: number) =>
   z
     .string()
@@ -28,7 +47,10 @@ const shortText = (max: number) =>
     .min(1)
     .max(max)
     // PostgreSQL can't store NUL, and RFC 8785 doesn't allow lone surrogates.
-    .refine((text) => !text.includes('\0') && text.isWellFormed(), 'Contains invalid characters');
+    .refine(
+      (text) => !text.includes('\0') && !hasLoneSurrogate(text),
+      'Contains invalid characters',
+    );
 
 /**
  * A positive decimal sent as a string, so it never passes through a floating-point number.

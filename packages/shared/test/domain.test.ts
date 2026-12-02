@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createDeliverySchema,
   createPlotSchema,
+  hasLoneSurrogate,
   MAX_POLYGON_POSITIONS,
   registerFarmerSchema,
 } from '../src/index.js';
@@ -151,5 +152,19 @@ describe('registerFarmerSchema', () => {
     ['blank text', '   '],
   ])('rejects names with %s', (_name, fullName) => {
     expect(registerFarmerSchema.safeParse({ ...farmer, fullName }).success).toBe(false);
+  });
+});
+
+describe('hasLoneSurrogate', () => {
+  it.each([
+    ['plain text', 'Synthetic', false],
+    ['a complete pair (emoji)', 'a😀b', false],
+    ['a high half on its own', 'a\ud83d', true],
+    ['a low half on its own', '\ude00b', true],
+    ['halves in the wrong order', '\ude00\ud83d', true],
+  ])('handles %s', (_name, text, expected) => {
+    expect(hasLoneSurrogate(text)).toBe(expected);
+    // Node has isWellFormed, so it can check the hand-written version.
+    expect(hasLoneSurrogate(text)).toBe(!text.isWellFormed());
   });
 });
