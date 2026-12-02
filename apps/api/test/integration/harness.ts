@@ -6,7 +6,7 @@ import { inject } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/access.js';
 import { hashSecret } from '../../src/auth/secrets.js';
-import type { Config } from '../../src/config.js';
+import type { Config, Environment } from '../../src/config.js';
 import { createDb, type Db } from '../../src/db.js';
 import { Privacy } from '../../src/privacy.js';
 import { testConfig } from '../support.js';
@@ -49,7 +49,7 @@ export class Harness {
     readonly privacy: Privacy,
   ) {}
 
-  static async start(overrides: NodeJS.ProcessEnv = {}): Promise<Harness> {
+  static async start(overrides: Environment = {}): Promise<Harness> {
     const config = testConfig({
       ...inject('keys'),
       ...overrides,

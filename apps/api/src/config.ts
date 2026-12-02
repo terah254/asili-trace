@@ -114,11 +114,14 @@ const configSchema = z
 
 export type Config = z.infer<typeof configSchema>;
 
+/** Environment variables. A plain record, so the field app's React Native types don't apply. */
+export type Environment = Record<string, string | undefined>;
+
 /**
  * Reads configuration from environment variables and fails fast if any are invalid.
  * Error messages name the variable but never include its value, which may be a secret.
  */
-export function loadConfig(env: NodeJS.ProcessEnv): Config {
+export function loadConfig(env: Environment): Config {
   const result = configSchema.safeParse(env);
   if (!result.success) {
     const names = [...new Set(result.error.issues.map((issue) => String(issue.path[0])))];

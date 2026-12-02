@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { loadConfig, type Config } from '../src/config.js';
+import { loadConfig, type Config, type Environment } from '../src/config.js';
 
 export const randomKey = () => randomBytes(32).toString('base64');
 
 /** A valid environment with new random keys. */
-export function testEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+export function testEnv(overrides: Environment = {}): Environment {
   return {
     LOG_LEVEL: 'silent',
     // Nothing listens on port 1. Tests that use the database pass their own URL.
@@ -18,4 +18,4 @@ export function testEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   };
 }
 
-export const testConfig = (overrides?: NodeJS.ProcessEnv): Config => loadConfig(testEnv(overrides));
+export const testConfig = (overrides?: Environment): Config => loadConfig(testEnv(overrides));
