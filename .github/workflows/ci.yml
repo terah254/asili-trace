@@ -22,28 +22,15 @@ jobs:
     name: TypeScript checks, tests and web end-to-end
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      db:
-        # Keep this the same as the image in infra/docker-compose.yml.
-        image: postgis/postgis:16-3.6@sha256:d07ce3f06f657b6516c7511412232e97174d7e9dcf4c9fe520109b682b44a201
-        env:
-          POSTGRES_USER: asili
-          POSTGRES_PASSWORD: ci-only
-        ports:
-          - 127.0.0.1:5440:5432
-        # Uses TCP because the image's temporary setup server only listens on a Unix socket.
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U asili"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-    env:
-      # A temporary database that only exists for this job.
-      TEST_DATABASE_URL: postgresql://asili:ci-only@127.0.0.1:5440/asili_trace_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Starts the database the same way as on a developer's computer, so the tests use the same
+      # image as Docker Compose. Service containers can't be used, because the image is built from
+      # infra/docker/db.Dockerfile. The integration tests read TEST_DATABASE_URL from .env.
+      - run: node infra/init-env.mjs
+      - run: docker compose up --detach --wait --wait-timeout 180 db
       # Reads the pnpm version from packageManager in package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -67,6 +54,8 @@ jobs:
             apps/web/test-results
           if-no-files-found: ignore
           retention-days: 7
+      - if: failure()
+        run: docker compose ps --all && docker compose logs --no-color db
 
   ml:
     name: ML service checks and tests

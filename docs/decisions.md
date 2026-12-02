@@ -43,6 +43,41 @@ Choices made where the spec was unclear, or where current tools and the spec did
 23. **The Android bundle is built in CI.** `pnpm build` now runs `expo export --platform android`. This checks that Metro and Hermes can build the app, without needing an Android SDK.
 24. **Two moderate advisories are accepted for now.** They're in `minimatch` ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)). It's only used by `@expo/fingerprint`, a build tool that matches patterns against the project's own files, so no outside input reaches it. The fixes are in `minimatch` 11, a new major version. Forcing it could break Expo builds, so we'll wait for Expo to update. `pnpm audit` reports no high or critical issues.
 
+## Docker images (2 December 2026)
+
+Docker Scout found critical and high vulnerabilities in the Docker images after Milestone 1. The stack is for local development and CI, not production, but the images should be clean before a pilot. Nothing in the application changed.
+
+Critical and high findings from `docker scout cves --only-severity critical,high` on 2 December 2026. "Before" is commit `91daca6`. The `api` and `web` counts rose from 8 to 24 during the day, because new advisories for npm's bundled `tar` were published.
+
+| Image     | Before: critical, high | Before: with a fix | After: critical, high | After: with a fix |
+| --------- | ---------------------- | ------------------ | --------------------- | ----------------- |
+| `db`      | 6, 56                  | 58                 | 0, 4                  | 0                 |
+| `api`     | 0, 24                  | 19                 | 0, 0                  | 0                 |
+| `web`     | 0, 24                  | 19                 | 0, 0                  | 0                 |
+| `migrate` | 0, 27                  | 19                 | 0, 0                  | 0                 |
+| `ml`      | 0, 0                   | 0                  | 0, 0 (unchanged)      | 0                 |
+
+1. **PostGIS 3.7 instead of 3.6.** The [postgis/postgis README](https://github.com/postgis/docker-postgis) says the `*-3.6` tags are no longer updated. `16-3.6` was last built on 26 October, with PostgreSQL 16.15. The `16-3.7` images are rebuilt every Monday and have PostgreSQL 16.16. Both use Debian 13 and the same glibc release (2.41), so text indexes in existing databases aren't affected. All tests pass on 3.7, and the most complex overlap check took about as long as on 3.6. Existing databases need `update-postgis.sh` once. PostGIS 3.7 no longer includes `postgis_tiger_geocoder`, which the old image installed but Asili Trace never used. [README](../README.md#databases-created-before-postgis-37) has the steps, which were tested on a copy of a 3.6 database.
+2. **Debian, not Alpine.** The Alpine PostGIS image had more findings (4 critical, 39 high) than the Debian one (4 critical, 34 high). It also uses a different C library, which can change how text sorts and corrupt text indexes in existing databases.
+3. **The database runs as the `postgres` user, without gosu.** The PostgreSQL image starts as root and uses `gosu` to switch users. gosu 1.20 is still built with Go 1.24.6, which accounts for 4 critical and 30 high findings. Its maintainer [considers most of them not applicable](https://github.com/tianon/gosu/blob/master/SECURITY.md), because gosu doesn't use the affected parts of Go. Starting as `postgres` means gosu is never needed, so `infra/docker/db.Dockerfile` removes it. Data folders on Docker volumes still work, including existing ones. A folder from your own computer must belong to the `postgres` user (ID 999).
+4. **Removed files are left out of the images.** A file deleted in a later layer is still in the image's earlier layers. Docker Scout still reported gosu after it was deleted that way. The database and Node.js images therefore copy their cleaned files into an empty image. That means repeating the base image's settings, such as `PATH`, the entrypoint and PostgreSQL's stop signal. The database image's build stops if its PostgreSQL or PostGIS version setting doesn't match the installed package, because `update-postgis.sh` reads it.
+5. **CI builds the same database image.** GitHub's service containers can only use published images, so the TypeScript job now starts the database with `docker compose up db`, as developers do. The image is no longer listed in two places.
+6. **Node.js images use Debian 13.** The default `node:24-slim` tag is still Debian 12, which had high findings in util-linux, zlib, glibc and pam. `node:24-trixie-slim` has the same Node.js version (24.23.0) and none of them.
+7. **No npm, Corepack or Yarn in the containers.** npm's bundled `tar` accounted for 17 high findings. Nothing in the containers uses these tools. Builds still use Corepack and pnpm in the build stage.
+8. **A smaller `migrate` image.** It was the whole build stage, at 2 GB, and was slow to export and scan. It now holds only the API package with its dependencies, the migrations and Prisma's settings: 823 MB. It includes development dependencies, because that's where the Prisma command-line tool is.
+9. **`migrate` keeps OpenSSL.** Prisma [requires](https://www.prisma.io/docs/orm/reference/system-requirements) OpenSSL 1.x or 3.x. Its schema engine for OpenSSL 3 uses Debian's OpenSSL library, including for TLS connections to the database. Without OpenSSL, migrations still ran, but Prisma guessed version 1.1 and used an engine with its own copy of OpenSSL 3.4.1, from February 2025. Debian can't update that copy and scanners don't see it, so removing OpenSSL would hide the problem, not fix it. The Debian 13 image already includes OpenSSL 3.5.9, with no high findings, so `migrate` doesn't install anything extra.
+10. **Alternatives not chosen.** Google's distroless Node.js image had no findings, but it has no shell for debugging, uses a different user ID, and [lacks a library Prisma needs](https://www.prisma.io/docs/orm/reference/system-requirements). The Alpine Node.js image had 1 critical and 26 high findings. Installing PostGIS on the official `postgres:16` image ourselves would repeat what the PostGIS image does, and that image also includes gosu. Running `apt-get upgrade` in the builds would make them depend on the day they ran.
+11. **Findings that remain, all in the `db` image, none with a fix:**
+
+    | Package                   | Findings                                          | Exposed?                                                                                                                                                                                                   |
+    | ------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | expat 2.9.0-1~deb13u1     | CVE-2026-137992, CVE-2026-118370, CVE-2026-117610 | No. It's only loaded with GDAL, which PostGIS only uses for the `postgis_raster` extension. Asili Trace doesn't install that. PostgreSQL and the PostGIS extensions we use don't load it, even indirectly. |
+    | poppler 25.03.0-5+deb13u4 | CVE-2026-107705                                   | No. Only GDAL uses it, to read PDF files, for the same `postgis_raster` extension.                                                                                                                         |
+
+    These were in the old image too. The database is also only reachable from the same computer, and only the API and `migrate` connect to it.
+
+12. **Keeping images up to date.** Digests are pinned, so images only change when someone updates them. Before a pilot, and when updating digests, scan every image again with the command above. For the database, update the `postgis/postgis` tag and digest and the version settings in `infra/docker/db.Dockerfile` together. A new PostGIS minor version means running `update-postgis.sh` on existing databases.
+
 ## Milestone 1 (2 December 2026)
 
 ### Packages and tools

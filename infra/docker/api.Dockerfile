@@ -1,7 +1,8 @@
 # Build from the repository root: docker build -f infra/docker/api.Dockerfile .
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS base
+# Debian 13 (trixie). The default node:24-slim tag is still Debian 12. See docs/decisions.md.
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
 
-FROM base AS build
+FROM node AS build
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 CHECKPOINT_DISABLE=1
 RUN corepack enable
 WORKDIR /repo
@@ -15,15 +16,29 @@ COPY packages/shared packages/shared
 COPY apps/api apps/api
 RUN pnpm --filter @asili-trace/api... run build
 RUN pnpm --filter @asili-trace/api deploy --prod /out
+# The migration tool needs the development dependencies too, because that's where the Prisma
+# command-line tool is. It also needs the migrations and Prisma's settings.
+RUN pnpm --filter @asili-trace/api deploy /migrate \
+  && cp -r apps/api/prisma apps/api/prisma.config.ts /migrate/
 
-# Applies database migrations, then exits. Building this stage also downloads Prisma's schema
-# engine, so it isn't downloaded when the container starts.
-FROM build AS migrate
-# Prisma checks the OpenSSL version to choose the right engine. Without OpenSSL, it has to guess.
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl \
-  && rm -rf /var/lib/apt/lists/*
-WORKDIR /repo/apps/api
+# The containers don't use npm, Corepack or Yarn, which come with the Node.js image.
+FROM node AS node-files
+RUN rm -r /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+  /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v*
+
+# Copying the files into an empty image means the removed tools aren't kept in a lower layer
+# either. PATH and ENTRYPOINT repeat the Node.js image's settings.
+FROM scratch AS base
+COPY --from=node-files / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENTRYPOINT ["docker-entrypoint.sh"]
+
+# Applies database migrations, then exits. Prisma uses Debian's OpenSSL library, which the base
+# image includes. Building this stage downloads Prisma's schema engine, so it isn't downloaded
+# when the container starts.
+FROM base AS migrate
+WORKDIR /srv/migrate
+COPY --from=build /migrate ./
 RUN node_modules/.bin/prisma version
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
