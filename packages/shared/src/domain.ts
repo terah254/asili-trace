@@ -43,6 +43,15 @@ const decimalString = (integerDigits: number, scale: number) =>
     )
     .refine((value) => /[1-9]/.test(value), 'Must be more than zero');
 
+/**
+ * An ID the field app chose for a new record, so records saved offline can refer to each other.
+ * Must be a UUIDv7, like the IDs the API creates.
+ */
+const clientId = z.uuid({ version: 'v7' }).optional();
+
+/** The `Idempotency-Key` header that makes a retried request safe. Any UUID version. */
+export const idempotencyKeySchema = z.uuid();
+
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -114,6 +123,7 @@ export const giveConsentSchema = z.strictObject({
 export const withdrawConsentSchema = z.strictObject({ channel: z.literal('in_person') });
 
 export const registerFarmerSchema = z.strictObject({
+  id: clientId,
   memberNumber: shortText(50),
   fullName: shortText(200),
   phone: kenyanPhone.optional(),
@@ -173,7 +183,27 @@ export type PlotGeometry = z.infer<typeof pointSchema> | z.infer<typeof polygonS
 /** Phones report long decimals. The API rounds to the column's two decimal places. */
 const gpsAccuracyM = z.number().min(0).max(100_000);
 
+/**
+ * When each point of a walked boundary was recorded, and how accurate it was. There is one entry
+ * for each position of the outer ring, except the last, which repeats the first.
+ */
+const track = z
+  .array(
+    z.strictObject({
+      at: z.number().int().positive(),
+      accuracyM: gpsAccuracyM,
+    }),
+  )
+  .min(3)
+  .max(MAX_POLYGON_POSITIONS)
+  .refine(
+    (points) =>
+      points.every((point, index) => index === 0 || point.at > (points[index - 1]?.at ?? 0)),
+    'Times must increase from one point to the next',
+  );
+
 const plotFields = {
+  id: clientId,
   crop: z.enum(crops),
   mockedLocation: z.boolean(),
   capturedAt: timestamp,
@@ -187,12 +217,26 @@ export const createPlotSchema = z.discriminatedUnion('captureMethod', [
     geometry: pointSchema,
     gpsAccuracyM,
   }),
-  z.strictObject({
-    ...plotFields,
-    captureMethod: z.literal('walked_polygon'),
-    geometry: polygonSchema,
-    gpsAccuracyM,
-  }),
+  z
+    .strictObject({
+      ...plotFields,
+      captureMethod: z.literal('walked_polygon'),
+      geometry: polygonSchema,
+      /** The worst accuracy in `track`. */
+      gpsAccuracyM,
+      track,
+    })
+    .refine(({ geometry, track }) => track.length === (geometry.coordinates[0]?.length ?? 0) - 1, {
+      message: 'Needs one track point for each position of the outer ring except the last',
+      path: ['track'],
+    })
+    .refine(
+      ({ gpsAccuracyM, track }) => gpsAccuracyM === Math.max(...track.map((p) => p.accuracyM)),
+      {
+        message: 'Must be the worst accuracy in the track',
+        path: ['gpsAccuracyM'],
+      },
+    ),
   z.strictObject({
     ...plotFields,
     captureMethod: z.literal('drawn_polygon'),
@@ -203,6 +247,7 @@ export const createPlotSchema = z.discriminatedUnion('captureMethod', [
 // --- Deliveries --------------------------------------------------------------
 
 export const createDeliverySchema = z.strictObject({
+  id: clientId,
   farmerId: z.uuid(),
   plotId: z.uuid(),
   crop: z.enum(crops),

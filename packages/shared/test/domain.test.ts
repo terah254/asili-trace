@@ -19,20 +19,38 @@ const plot = {
   captureMethod: 'walked_polygon',
   geometry: { type: 'Polygon', coordinates: [square] },
   gpsAccuracyM: 4.832,
+  track: [
+    { at: 1_800_000_000_000, accuracyM: 3 },
+    { at: 1_800_000_060_000, accuracyM: 4.832 },
+    { at: 1_800_000_120_000, accuracyM: 4 },
+    { at: 1_800_000_180_000, accuracyM: 3.5 },
+  ],
   mockedLocation: false,
   capturedAt: '2026-12-01T09:30:00Z',
 };
 
 describe('createPlotSchema', () => {
-  it('accepts a closed polygon and a point', () => {
+  it('accepts a walked polygon, a drawn polygon and a point', () => {
     expect(createPlotSchema.safeParse(plot).success).toBe(true);
+    const { track: _track, gpsAccuracyM: _accuracy, ...drawn } = plot;
+    expect(createPlotSchema.safeParse({ ...drawn, captureMethod: 'drawn_polygon' }).success).toBe(
+      true,
+    );
+    const { track: _unused, ...point } = plot;
     expect(
       createPlotSchema.safeParse({
-        ...plot,
+        ...point,
         captureMethod: 'point',
         geometry: { type: 'Point', coordinates: [36.95, -0.42] },
       }).success,
     ).toBe(true);
+  });
+
+  it('accepts an ID chosen by the phone, but only a UUIDv7', () => {
+    const v7 = '01939c5e-7a00-7000-8000-000000000001';
+    expect(createPlotSchema.safeParse({ ...plot, id: v7 }).success).toBe(true);
+    const v4 = '4f1c2a3e-1b2c-4d5e-8f90-123456789abc';
+    expect(createPlotSchema.safeParse({ ...plot, id: v4 }).success).toBe(false);
   });
 
   it.each([
@@ -45,6 +63,10 @@ describe('createPlotSchema', () => {
     ['a missing mocked-location value', { mockedLocation: undefined }],
     ['a GPS capture without its accuracy', { gpsAccuracyM: undefined }],
     ['an area supplied by the client', { areaHa: '1.0000' }],
+    ['a walk without its track', { track: undefined }],
+    ['a track with a point missing', { track: plot.track.slice(0, 3) }],
+    ['a track whose times go backwards', { track: plot.track.toReversed() }],
+    ['an accuracy that is not the worst in the track', { gpsAccuracyM: 4 }],
   ])('rejects %s', (_name, change) => {
     expect(createPlotSchema.safeParse({ ...plot, ...change }).success).toBe(false);
   });
@@ -56,9 +78,11 @@ describe('polygon size', () => {
     ...Array.from({ length: count - 1 }, (_, index) => [index / 1e6, 0]),
     [0, 0],
   ];
+  const { track: _track, gpsAccuracyM: _accuracy, ...drawn } = plot;
   const accepts = (...counts: number[]) =>
     createPlotSchema.safeParse({
-      ...plot,
+      ...drawn,
+      captureMethod: 'drawn_polygon',
       geometry: { type: 'Polygon', coordinates: counts.map(ring) },
     }).success;
 
