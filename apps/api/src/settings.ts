@@ -8,6 +8,7 @@ const plotSettingsSchema = z.object({
   'plot.max_area_ha': z.number().positive(),
   'plot.max_overlap_pct': z.number().min(0).max(100),
   'gps.max_accuracy_m': z.number().positive(),
+  'gps.max_walking_speed_mps': z.number().positive(),
 });
 
 export type PlotSettings = z.infer<typeof plotSettingsSchema>;

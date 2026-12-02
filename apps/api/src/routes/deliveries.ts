@@ -5,8 +5,10 @@ import { actorOf, sourceOf } from '../auth/access.js';
 import { recordChange } from '../changes.js';
 import { requireActiveConsent } from '../consent.js';
 import type { AppContext } from '../context.js';
+import type { Tx } from '../db.js';
 import { notFound, unprocessable } from '../errors.js';
 import type { Delivery } from '../generated/prisma/client.js';
+import { runOnce } from '../idempotency.js';
 import { COOP_READERS, COOP_STAFF, idParam, pageQuery, pastTime } from './common.js';
 import { farmerScope, findFarmer } from './farmers.js';
 
@@ -25,6 +27,16 @@ export function registerDeliveryRoutes(app: FastifyInstance, { db }: AppContext)
     const body = createDeliverySchema.parse(request.body);
 
     const delivery = await db.$transaction(async (tx) => {
+      const { entityId } = await runOnce(tx, request, reply, 'POST /deliveries', () =>
+        recordDelivery(tx),
+      );
+      return tx.delivery.findFirstOrThrow({
+        where: { id: entityId, farmer: farmerScope(actor) },
+      });
+    });
+    return reply.code(201).send(deliveryResponse(delivery));
+
+    async function recordDelivery(tx: Tx): Promise<string> {
       const farmer = await findFarmer(tx, actor, body.farmerId);
       await requireActiveConsent(tx, farmer.id);
 
@@ -42,10 +54,11 @@ export function registerDeliveryRoutes(app: FastifyInstance, { db }: AppContext)
         throw unprocessable('wrong_crop', 'This plot is registered for a different crop');
       }
 
+      const { id, ...fields } = body;
       const created = await tx.delivery.create({
         data: {
-          id: uuidv7(),
-          ...body,
+          id: id ?? uuidv7(),
+          ...fields,
           deliveredAt: pastTime(body.deliveredAt, 'deliveredAt'),
           clerkId: actor.userId,
         },
@@ -65,9 +78,8 @@ export function registerDeliveryRoutes(app: FastifyInstance, { db }: AppContext)
           clerkId: created.clerkId,
         },
       });
-      return created;
-    });
-    return reply.code(201).send(deliveryResponse(delivery));
+      return created.id;
+    }
   });
 
   app.get('/farmers/:id/deliveries', readOptions, async (request) => {

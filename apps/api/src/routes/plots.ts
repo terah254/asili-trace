@@ -4,8 +4,9 @@ import { actorOf, sourceOf, type Actor } from '../auth/access.js';
 import type { AppContext } from '../context.js';
 import { notFound } from '../errors.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { runOnce } from '../idempotency.js';
 import { createPlot, selectPlots } from '../plots.js';
-import { COOP_READERS, COOP_STAFF, idParam } from './common.js';
+import { COOP_READERS, COOP_STAFF, idParam, pageQuery } from './common.js';
 import { farmerScope, findFarmer } from './farmers.js';
 
 /**
@@ -26,10 +27,41 @@ export function registerPlotRoutes(app: FastifyInstance, { db, privacy }: AppCon
     const actor = actorOf(request);
     const body = createPlotSchema.parse(request.body);
     const plot = await db.$transaction(async (tx) => {
-      const farmer = await findFarmer(tx, actor, idParam(request));
-      return createPlot(tx, privacy, actor, sourceOf(request), farmer, body);
+      const operation = 'POST /farmers/:id/plots';
+      const { entityId } = await runOnce(tx, request, reply, operation, async () => {
+        const farmer = await findFarmer(tx, actor, idParam(request));
+        return (await createPlot(tx, privacy, actor, sourceOf(request), farmer, body)).id;
+      });
+      const [saved] = await selectPlots(
+        tx,
+        Prisma.sql`p."id" = ${entityId}::uuid AND ${plotScope(actor)}`,
+      );
+      if (!saved) throw notFound();
+      return saved;
     });
     return reply.code(201).send(plot);
+  });
+
+  /**
+   * A cooperative's plots without their exact locations, for choosing a plot when recording a
+   * delivery. The field app stores this list offline.
+   */
+  app.get('/plots', readOptions, async (request) => {
+    const { where, page } = pageQuery(request);
+    const plots = await db.plot.findMany({
+      where: { ...where, farmer: farmerScope(actorOf(request)) },
+      ...page,
+      select: {
+        id: true,
+        farmerId: true,
+        crop: true,
+        areaHa: true,
+        captureMethod: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+    return { items: plots.map((plot) => ({ ...plot, areaHa: plot.areaHa?.toFixed(4) ?? null })) };
   });
 
   app.get('/farmers/:id/plots', readOptions, async (request) => {

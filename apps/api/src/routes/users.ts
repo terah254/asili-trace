@@ -5,6 +5,7 @@ import {
   type JsonValue,
   type OrganisationType,
   type UserRole,
+  userRoles,
 } from '@asili-trace/shared';
 import type { FastifyInstance } from 'fastify';
 import { v7 as uuidv7 } from 'uuid';
@@ -75,6 +76,19 @@ const deviceSnapshot = (device: { userId: string; revokedAt: Date | null }) => (
 
 export function registerUserRoutes(app: FastifyInstance, { db, privacy }: AppContext): void {
   const options = { config: { access: MANAGERS } };
+
+  /** The signed-in user, their organisation and their phone, if they signed in with one. */
+  app.get('/me', { config: { access: userRoles } }, async (request) => {
+    const actor = actorOf(request);
+    const user = await db.user.findUniqueOrThrow({
+      where: { id: actor.userId },
+      select: {
+        ...publicUserFields,
+        organisation: { select: { id: true, type: true, name: true, county: true } },
+      },
+    });
+    return { ...user, deviceId: actor.deviceId };
+  });
 
   app.post('/users', options, async (request, reply) => {
     const actor = actorOf(request);

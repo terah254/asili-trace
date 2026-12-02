@@ -137,16 +137,17 @@ model User {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organisation        Organisation? @relation(fields: [organisationId], references: [id], onDelete: Restrict)
-  devices             Device[]      @relation("DeviceOwner")
-  registeredDevices   Device[]      @relation("DeviceRegisteredBy")
+  organisation        Organisation?    @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  devices             Device[]         @relation("DeviceOwner")
+  registeredDevices   Device[]         @relation("DeviceRegisteredBy")
   sessions            Session[]
   farmersCreated      Farmer[]
-  consentsRecorded    Consent[]     @relation("ConsentRecordedBy")
-  withdrawalsRecorded Consent[]     @relation("WithdrawalRecordedBy")
+  consentsRecorded    Consent[]        @relation("ConsentRecordedBy")
+  withdrawalsRecorded Consent[]        @relation("WithdrawalRecordedBy")
   plotsCreated        Plot[]
   deliveries          Delivery[]
   flagsResolved       Flag[]
+  idempotencyKeys     IdempotencyKey[]
 
   @@index([organisationId])
   @@map("user")
@@ -277,22 +278,22 @@ model Consent {
 }
 
 model Plot {
-  id              String                                @id @db.Uuid
-  farmerId        String                                @map("farmer_id") @db.Uuid
+  id              String                                 @id @db.Uuid
+  farmerId        String                                 @map("farmer_id") @db.Uuid
   crop            Crop
   geometry        Unsupported("geometry(Geometry,4326)")
   // Calculated by PostGIS from the geography. Empty for points, which have no area.
-  areaHa          Decimal?                              @map("area_ha") @db.Decimal(15, 4)
-  captureMethod   CaptureMethod                         @map("capture_method")
-  gpsAccuracyM    Decimal?                              @map("gps_accuracy_m") @db.Decimal(8, 2)
-  mockedLocation  Boolean                               @map("mocked_location")
-  captureDeviceId String?                               @map("capture_device_id") @db.Uuid
-  capturedAt      DateTime                              @map("captured_at") @db.Timestamptz(3)
+  areaHa          Decimal?                               @map("area_ha") @db.Decimal(15, 4)
+  captureMethod   CaptureMethod                          @map("capture_method")
+  gpsAccuracyM    Decimal?                               @map("gps_accuracy_m") @db.Decimal(8, 2)
+  mockedLocation  Boolean                                @map("mocked_location")
+  captureDeviceId String?                                @map("capture_device_id") @db.Uuid
+  capturedAt      DateTime                               @map("captured_at") @db.Timestamptz(3)
   status          PlotStatus
-  flags           Json                                  @default("[]")
-  createdById     String                                @map("created_by") @db.Uuid
-  createdAt       DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  flags           Json                                   @default("[]")
+  createdById     String                                 @map("created_by") @db.Uuid
+  createdAt       DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   farmer        Farmer     @relation(fields: [farmerId], references: [id], onDelete: Restrict)
   captureDevice Device?    @relation(fields: [captureDeviceId], references: [id], onDelete: Restrict)
@@ -402,4 +403,26 @@ model Config {
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("config")
+}
+
+/// Lets the field app resend a request safely. If a key has already been used, the API returns the
+/// record it created instead of doing the work again. Only the record's ID is kept, never the
+/// response, because responses can contain personal data.
+model IdempotencyKey {
+  userId      String   @map("user_id") @db.Uuid
+  key         String   @db.Uuid
+  /// For example `POST /deliveries`. A key can't be reused for a different operation.
+  operation   String
+  /// SHA-256 of the request's parameters and body, so a key can't be reused for different data.
+  requestHash String   @map("request_hash") @db.Char(64)
+  /// The record the request created or changed. Set in the same transaction as the change.
+  entityId    String?  @map("entity_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([userId, key])
+  @@index([createdAt])
+  @@map("idempotency_key")
 }

@@ -14,6 +14,7 @@ import type { AppContext } from '../context.js';
 import { lockForCheck, type Tx } from '../db.js';
 import { notFound } from '../errors.js';
 import { raiseFlags, type FlagInput } from '../flags.js';
+import { runOnce } from '../idempotency.js';
 import type { Farmer, Gender } from '../generated/prisma/client.js';
 import type { Privacy } from '../privacy.js';
 import { COOP_READERS, COOP_STAFF, idParam, pageQuery } from './common.js';
@@ -176,30 +177,41 @@ export function registerFarmerRoutes(app: FastifyInstance, { db, privacy }: AppC
     };
 
     const response = await db.$transaction(async (tx) => {
-      await lockForCheck(tx, 'farmers');
-      const id = uuidv7();
-      const farmer = await tx.farmer.create({
-        data: {
-          id,
-          cooperativeId: cooperativeOf(actor),
-          ...encryptDetails(privacy, id, details),
-          createdById: actor.userId,
-        },
+      const { entityId } = await runOnce(tx, request, reply, 'POST /farmers', async () => {
+        await lockForCheck(tx, 'farmers');
+        const id = body.id ?? uuidv7();
+        const farmer = await tx.farmer.create({
+          data: {
+            id,
+            cooperativeId: cooperativeOf(actor),
+            ...encryptDetails(privacy, id, details),
+            createdById: actor.userId,
+          },
+        });
+        await recordChange(tx, source, {
+          action: 'farmer.registered',
+          entity: { type: 'farmer', id },
+          organisationId: farmer.cooperativeId,
+          after: auditState(privacy, details),
+          data: eventData(privacy, details),
+        });
+        await giveConsent(tx, source, farmer, consent);
+        const flags = await findDuplicates(tx, farmer, farmer);
+        await raiseFlags(tx, source, { type: 'farmer', id }, farmer.cooperativeId, flags);
+        return id;
       });
-      await recordChange(tx, source, {
-        action: 'farmer.registered',
-        entity: { type: 'farmer', id },
-        organisationId: farmer.cooperativeId,
-        after: auditState(privacy, details),
-        data: eventData(privacy, details),
-      });
-      await giveConsent(tx, source, farmer, consent);
-      const flags = await findDuplicates(tx, farmer, farmer);
-      await raiseFlags(tx, source, { type: 'farmer', id }, farmer.cooperativeId, flags);
-      return farmerResponse(tx, farmer);
+      return farmerResponse(tx, await findFarmer(tx, actor, entityId));
     });
     return reply.code(201).send(response);
   });
+
+  /** The exact consent wording, so clerks can read it aloud before recording consent. */
+  app.get('/consent-texts', readOptions, async () => ({
+    items: await db.consentText.findMany({
+      orderBy: { version: 'asc' },
+      select: { version: true, language: true, body: true, createdAt: true },
+    }),
+  }));
 
   /** Only includes the details needed to find a farmer in the list. */
   app.get('/farmers', readOptions, async (request) => {
@@ -269,22 +281,32 @@ export function registerFarmerRoutes(app: FastifyInstance, { db, privacy }: AppC
   });
 
   app.post('/farmers/:id/consents', writeOptions, async (request, reply) => {
+    const actor = actorOf(request);
     const body = giveConsentSchema.parse(request.body);
     const response = await db.$transaction(async (tx) => {
-      const farmer = await findFarmer(tx, actorOf(request), idParam(request));
-      await giveConsent(tx, sourceOf(request), farmer, body);
-      return farmerResponse(tx, farmer);
+      const operation = 'POST /farmers/:id/consents';
+      const { entityId } = await runOnce(tx, request, reply, operation, async () => {
+        const farmer = await findFarmer(tx, actor, idParam(request));
+        await giveConsent(tx, sourceOf(request), farmer, body);
+        return farmer.id;
+      });
+      return farmerResponse(tx, await findFarmer(tx, actor, entityId));
     });
     return reply.code(201).send(response);
   });
 
   /** Staff record this when a farmer asks. Farmers can do it by USSD from Milestone 3. */
-  app.post('/farmers/:id/consents/withdraw', writeOptions, async (request) => {
+  app.post('/farmers/:id/consents/withdraw', writeOptions, async (request, reply) => {
+    const actor = actorOf(request);
     const { channel } = withdrawConsentSchema.parse(request.body);
     return db.$transaction(async (tx) => {
-      const farmer = await findFarmer(tx, actorOf(request), idParam(request));
-      await withdrawConsent(tx, sourceOf(request), farmer, channel);
-      return farmerResponse(tx, farmer);
+      const operation = 'POST /farmers/:id/consents/withdraw';
+      const { entityId } = await runOnce(tx, request, reply, operation, async () => {
+        const farmer = await findFarmer(tx, actor, idParam(request));
+        await withdrawConsent(tx, sourceOf(request), farmer, channel);
+        return farmer.id;
+      });
+      return farmerResponse(tx, await findFarmer(tx, actor, entityId));
     });
   });
 }

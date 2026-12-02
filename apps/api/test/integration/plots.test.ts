@@ -14,6 +14,7 @@ import {
   type PlotBody,
   type Position,
   type TestUser,
+  walkTrack,
 } from './harness.js';
 
 describe('plots', () => {
@@ -211,6 +212,43 @@ describe('plots', () => {
       expect(rules(response.json<PlotBody>())).toContain('area_too_large');
     });
 
+    it('flags a walk that needed an impossible speed', async () => {
+      const geometry = squarePlot(randomPlace(), 100);
+      const plot = await api.plot(clerk, await api.farmer(clerk), {
+        geometry,
+        track: walkTrack(geometry.coordinates[0] ?? [], 4.8321, 20),
+      });
+      expect(plot.status).toBe('flagged');
+      expect(rules(plot)).toEqual(['impossible_walking_speed']);
+    });
+
+    it('allows fast-looking movement that is within the GPS accuracy', async () => {
+      // 30 m in 2 s looks like 15 m/s, but two points accurate to 15 m could be in the same place.
+      const geometry = squarePlot(randomPlace(), 30);
+      const plot = await api.plot(clerk, await api.farmer(clerk), {
+        geometry,
+        gpsAccuracyM: 15,
+        track: walkTrack(geometry.coordinates[0] ?? [], 15, 15),
+      });
+      expect(rules(plot)).toEqual([]);
+    });
+
+    it('refuses a walk recorded in the future', async () => {
+      const geometry = squarePlot(randomPlace(), 100);
+      const future = walkTrack(geometry.coordinates[0] ?? [], 4.8321).map((point) => ({
+        ...point,
+        at: point.at + 3_600_000,
+      }));
+      const farmer = await api.farmer(clerk);
+      const response = await api.call(
+        clerk,
+        'POST',
+        `/farmers/${farmer.id}/plots`,
+        api.plotInput({ geometry, track: future }),
+      );
+      expect(response.json()).toMatchObject({ error: { code: 'time_in_future' } });
+    });
+
     it('flags poor GPS accuracy', async () => {
       const plot = await api.plot(clerk, await api.farmer(clerk), { gpsAccuracyM: 500 });
       expect(plot.status).toBe('flagged');
@@ -237,6 +275,7 @@ describe('plots', () => {
       const settings = await api.db.config.findMany({ orderBy: { key: 'asc' } });
       expect(settings.map(({ key }) => key)).toEqual([
         'gps.max_accuracy_m',
+        'gps.max_walking_speed_mps',
         'plot.max_area_ha',
         'plot.max_overlap_pct',
         'plot.min_area_ha',

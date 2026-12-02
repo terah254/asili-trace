@@ -125,6 +125,8 @@ describe('access between cooperatives', () => {
     expect(await list(clerkB, '/farmers')).not.toContain(farmerA.id);
     expect(await list(clerkB, `/farmers?after=${farmerA.id}`)).not.toContain(farmerA.id);
     expect(await list(clerkB, '/farmers')).toContain(farmerB.id);
+    expect(await list(clerkA, '/plots')).toContain(plotA.id);
+    expect(await list(clerkB, '/plots')).not.toContain(plotA.id);
     expect((await list(managerB, '/users')).sort()).toEqual([clerkB.id, managerB.id].sort());
 
     const device = await api.ok<{ id: string }>(managerA, 'POST', '/devices', {
@@ -197,6 +199,9 @@ describe('roles', () => {
   // Allowed roles get past the access check, to a 404 for a missing record, a 400 for an empty
   // body or a 200. Every other role must get a 403, and nobody can use it without signing in.
   it.each([
+    ['GET', '/me', [...userRoles]],
+    ['GET', '/consent-texts', ['clerk', 'coop_manager', 'admin']],
+    ['GET', '/plots', ['clerk', 'coop_manager', 'admin']],
     ['GET', '/farmers', ['clerk', 'coop_manager', 'admin']],
     ['GET', `/farmers/${id}`, ['clerk', 'coop_manager', 'admin']],
     ['GET', `/farmers/${id}/plots`, ['clerk', 'coop_manager', 'admin']],

@@ -8,6 +8,7 @@ export interface FlagInput {
   readonly rule:
     | 'mocked_location'
     | 'gps_accuracy'
+    | 'impossible_walking_speed'
     | 'area_too_small'
     | 'area_too_large'
     | 'plot_overlap'

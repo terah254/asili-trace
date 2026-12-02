@@ -45,7 +45,11 @@ export function registerErrorHandling(app: FastifyInstance): void {
         .send({ error: { code: 'invalid_request', message: 'Invalid request', issues } });
     }
 
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    // A unique key already exists, for example an ID that the field app chose.
+    const isDuplicate =
+      (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') ||
+      sqlStateOf(error) === '23505';
+    if (isDuplicate) {
       return reply
         .code(409)
         .send({ error: { code: 'conflict', message: 'This record already exists' } });

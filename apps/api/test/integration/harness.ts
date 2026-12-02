@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import type { OrganisationType, UserRole } from '@asili-trace/shared';
+import { distanceM, type OrganisationType, type UserRole } from '@asili-trace/shared';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { v7 as uuidv7 } from 'uuid';
 import { inject } from 'vitest';
@@ -67,11 +67,12 @@ export class Harness {
     method: 'GET' | 'POST' | 'PATCH',
     url: string,
     payload?: object,
+    headers: Record<string, string> = {},
   ): Promise<LightMyRequestResponse> {
     return this.app.inject({
       method,
       url,
-      headers: user ? { authorization: `Bearer ${user.token}` } : {},
+      headers: { ...headers, ...(user ? { authorization: `Bearer ${user.token}` } : {}) },
       ...(payload ? { payload } : {}),
     });
   }
@@ -132,8 +133,9 @@ export class Harness {
     return this.ok<TestFarmer>(staff, 'POST', '/farmers', this.farmerInput(overrides));
   }
 
-  plotInput(overrides: object = {}) {
-    return {
+  /** A walked plot by default. Walks get a believable track unless one is given. */
+  plotInput(overrides: Record<string, unknown> = {}) {
+    const input: Record<string, unknown> = {
       crop: 'coffee',
       captureMethod: 'walked_polygon',
       geometry: squarePlot(randomPlace(), 100),
@@ -142,9 +144,18 @@ export class Harness {
       capturedAt: minutesAgo(5),
       ...overrides,
     };
+    if (input.captureMethod === 'walked_polygon' && !('track' in overrides)) {
+      const geometry = input.geometry as { coordinates: Position[][] };
+      input.track = walkTrack(geometry.coordinates[0] ?? [], input.gpsAccuracyM as number);
+    }
+    return input;
   }
 
-  plot(staff: TestUser, farmer: TestFarmer, overrides: object = {}): Promise<PlotBody> {
+  plot(
+    staff: TestUser,
+    farmer: TestFarmer,
+    overrides: Record<string, unknown> = {},
+  ): Promise<PlotBody> {
     return this.ok<PlotBody>(
       staff,
       'POST',
@@ -214,3 +225,19 @@ export function rectanglePlot(centre: Position, widthM: number, heightM: number)
 }
 
 export const squarePlot = (centre: Position, sideM: number) => rectanglePlot(centre, sideM, sideM);
+
+/**
+ * Times and accuracy for each point of a walked ring, except the closing one. The walk is at
+ * 1 m/s and ends 5 minutes ago, so it never trips the walking-speed check.
+ */
+export function walkTrack(ring: Position[], accuracyM: number, metresPerSecond = 1) {
+  const points = ring.slice(0, -1);
+  const seconds = [0];
+  for (let index = 1; index < points.length; index += 1) {
+    const step = distanceM(points[index - 1] ?? [0, 0], points[index] ?? [0, 0]);
+    seconds.push((seconds[index - 1] ?? 0) + Math.max(1, Math.ceil(step / metresPerSecond)));
+  }
+  const end = Date.now() - 5 * 60_000;
+  const total = seconds.at(-1) ?? 0;
+  return seconds.map((s) => ({ at: end - (total - s) * 1000, accuracyM }));
+}

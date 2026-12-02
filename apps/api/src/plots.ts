@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  fastestWalkingSpeed,
   type CreatePlotInput,
   type JsonValue,
   type PlotGeometry,
@@ -101,13 +102,20 @@ export async function createPlot(
     ST_ForcePolygonCCW(ST_SetSRID(ST_GeomFromGeoJSON(${toGeoJson(input.geometry)}), 4326))`;
   const areaHa = await checkGeometry(tx, geometry);
   const accuracy = 'gpsAccuracyM' in input ? input.gpsAccuracyM : null;
+  if (input.captureMethod === 'walked_polygon') {
+    pastTime(new Date(input.track.at(-1)?.at ?? 0).toISOString(), 'track');
+  }
+  const walkingSpeed =
+    input.captureMethod === 'walked_polygon'
+      ? fastestWalkingSpeed(input.geometry.coordinates[0] ?? [], input.track)
+      : null;
 
   const settings = await loadPlotSettings(tx);
   const flags = input.mockedLocation
     ? // Nothing else is checked. Otherwise fake locations could be used to look for other plots.
       [mockedLocationFlag]
     : [
-        ...captureFlags(settings, accuracy, areaHa),
+        ...captureFlags(settings, accuracy, areaHa, walkingSpeed),
         ...(await overlapFlags(tx, settings, farmer, geometry, areaHa)),
       ];
   const status: PlotStatus = input.mockedLocation
@@ -116,7 +124,7 @@ export async function createPlot(
       ? 'flagged'
       : 'ok';
 
-  const id = uuidv7();
+  const id = input.id ?? uuidv7();
   const gpsAccuracyM = accuracy === null ? null : accuracy.toFixed(2);
   await tx.$executeRaw`
     INSERT INTO "plot" (
@@ -185,8 +193,19 @@ function captureFlags(
   settings: PlotSettings,
   accuracy: number | null,
   areaHa: string | null,
+  walkingSpeed: number | null,
 ): FlagInput[] {
   const flags: FlagInput[] = [];
+
+  // Usually a GPS jump or a faked walk. Flagged instead of rejected, because cheap phones do jump.
+  const maxSpeed = settings['gps.max_walking_speed_mps'];
+  if (walkingSpeed !== null && walkingSpeed > maxSpeed) {
+    flags.push({
+      rule: 'impossible_walking_speed',
+      severity: 'high',
+      message: `Part of the walk needed more than ${maxSpeed} m/s, even allowing for GPS accuracy`,
+    });
+  }
 
   const maxAccuracy = settings['gps.max_accuracy_m'];
   if (accuracy !== null && accuracy > maxAccuracy) {
