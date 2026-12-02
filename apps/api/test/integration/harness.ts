@@ -10,6 +10,8 @@ import type { Config } from '../../src/config.js';
 import { createDb, type Db } from '../../src/db.js';
 import { Privacy } from '../../src/privacy.js';
 import { testConfig } from '../support.js';
+// Loads the types of the values that global-setup.ts provides to tests.
+import type {} from './global-setup.js';
 
 // All names, phone numbers, IDs and places in these tests are made up.
 

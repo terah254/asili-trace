@@ -19,14 +19,14 @@ export default defineConfig({
           name: 'unit',
           // Playwright specs live in apps/web/e2e and are run by `pnpm test:e2e`.
           include: ['{apps,packages}/*/test/**/*.test.ts'],
-          exclude: ['apps/api/test/integration/**'],
+          exclude: ['apps/*/test/integration/**'],
         },
       },
       {
         resolve,
         test: {
           name: 'integration',
-          include: ['apps/api/test/integration/**/*.test.ts'],
+          include: ['apps/*/test/integration/**/*.test.ts'],
           // Needs TEST_DATABASE_URL. Without a database, these tests fail. They are never skipped.
           globalSetup: ['apps/api/test/integration/global-setup.ts'],
           testTimeout: 30_000,
