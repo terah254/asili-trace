@@ -67,6 +67,21 @@ The ports are only reachable from your own computer. If one is already in use, c
 
 Run `docker compose down` to stop everything. Your database is kept in a Docker volume. Adding `--volumes` **permanently deletes it**.
 
+### Databases created before PostGIS 3.7
+
+The database image moved from PostGIS 3.6 to 3.7 in December 2026 ([decisions](docs/decisions.md#docker-images-2-december-2026)). An existing database keeps working, but its PostGIS extension needs updating once. After `docker compose up --build`, run:
+
+```sh
+docker compose exec db update-postgis.sh
+```
+
+It warns that `postgis_tiger_geocoder` wasn't updated. PostGIS 3.7 no longer includes it, and Asili Trace doesn't use it. To remove it, and `fuzzystrmatch`, which was only installed for it:
+
+```sh
+docker compose exec db psql -U asili -d asili_trace -c "DROP EXTENSION postgis_tiger_geocoder" -c "DROP EXTENSION fuzzystrmatch"
+docker compose exec db psql -U asili -d template_postgis -c "DROP EXTENSION postgis_tiger_geocoder" -c "DROP EXTENSION fuzzystrmatch"
+```
+
 ## Develop and test
 
 ### TypeScript

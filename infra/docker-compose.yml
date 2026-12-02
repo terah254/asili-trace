@@ -2,7 +2,9 @@
 # Ports are published on localhost only. Each can be changed in .env if it is already in use.
 services:
   db:
-    image: postgis/postgis:16-3.6@sha256:d07ce3f06f657b6516c7511412232e97174d7e9dcf4c9fe520109b682b44a201
+    build:
+      context: .
+      dockerfile: infra/docker/db.Dockerfile
     environment:
       POSTGRES_DB: asili_trace
       POSTGRES_USER: asili
