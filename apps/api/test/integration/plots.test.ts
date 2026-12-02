@@ -447,7 +447,17 @@ describe('plots', () => {
 
     it('returns 503 and saves nothing if another save holds the lock for too long', async () => {
       const farmer = await api.farmer(clerk);
-      const save = () => api.call(clerk, 'POST', `/farmers/${farmer.id}/plots`, api.plotInput());
+      const save = () =>
+        api.call(
+          clerk,
+          'POST',
+          `/farmers/${farmer.id}/plots`,
+          api.plotInput(),
+          {},
+          {
+            retryBusy: false,
+          },
+        );
 
       await api.db.$transaction(
         async (tx) => {
@@ -481,6 +491,8 @@ describe('plots', () => {
         'POST',
         `/farmers/${farmer.id}/plots`,
         api.plotInput({ geometry: comb(place, true) }),
+        {},
+        { retryBusy: false },
       );
 
       // The 4 s database limit, plus time for the other queries in the request.

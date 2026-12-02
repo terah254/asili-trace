@@ -64,19 +64,30 @@ export class Harness {
     await this.db.$disconnect();
   }
 
-  call(
+  /**
+   * Makes a request. A 503 "busy" response is tried again, as real clients do. Test files run at
+   * the same time, and some hold the shared plot lock on purpose. Tests of the 503 itself pass
+   * `retryBusy: false`.
+   */
+  async call(
     user: Pick<TestUser, 'token'> | null,
     method: 'GET' | 'POST' | 'PATCH',
     url: string,
     payload?: object,
     headers: Record<string, string> = {},
+    { retryBusy = true }: { retryBusy?: boolean } = {},
   ): Promise<LightMyRequestResponse> {
-    return this.app.inject({
-      method,
-      url,
-      headers: { ...headers, ...(user ? { authorization: `Bearer ${user.token}` } : {}) },
-      ...(payload ? { payload } : {}),
-    });
+    for (let attempt = 1; ; attempt += 1) {
+      const response = await this.app.inject({
+        method,
+        url,
+        headers: { ...headers, ...(user ? { authorization: `Bearer ${user.token}` } : {}) },
+        ...(payload ? { payload } : {}),
+      });
+      const busy = response.statusCode === 503 && response.json<BusyBody>().error?.code === 'busy';
+      if (!busy || !retryBusy || attempt === 10) return response;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
   }
 
   /** Makes a request that must succeed, and returns its JSON. */
@@ -178,6 +189,10 @@ export class Harness {
       ...overrides,
     };
   }
+}
+
+interface BusyBody {
+  error?: { code?: string };
 }
 
 export interface PlotBody {
