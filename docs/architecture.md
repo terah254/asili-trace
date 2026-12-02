@@ -65,9 +65,9 @@ Unexpected errors return a general message. Database errors are only logged by t
 - **Shared code:** `packages/shared` holds the request schemas, RFC 8785 code and hashing. It's compiled before the API uses it. Tests use its source directly, so they don't need a build.
 - **Prisma client:** created from `schema.prisma` before builds, type checks and tests. It isn't committed. Prisma isn't used for locations or row locks, which use parameterised SQL.
 - **Configuration:** the API checks its environment variables when it starts. If any are invalid, it stops and names them without showing their values. It also refuses to use the same key for two purposes.
-- **Containers:** base images are pinned by digest. The API, migration, web and ML containers run as non-root users. All published ports are limited to localhost.
+- **Containers:** base images are pinned by digest. Every container, including the database, runs as a non-root user. The Node.js images don't include npm, Corepack or Yarn. All published ports are limited to localhost. [Decisions](decisions.md#docker-images-2-december-2026) lists the image scan results and the findings that remain.
 - **Tests:** unit tests don't need a database. Integration tests call the real API with a real PostGIS database, and fail if there isn't one. They apply every migration, check that the database matches `schema.prisma`, and test simultaneous requests.
-- **CI:** the TypeScript job runs all unit, integration and browser tests, with PostGIS. The ML job runs the Python checks. The Compose job starts the whole stack, creates an admin, signs in and calls a protected endpoint.
+- **CI:** the TypeScript job runs all unit, integration and browser tests, with the same PostGIS image as Docker Compose. The ML job runs the Python checks. The Compose job starts the whole stack, creates an admin, signs in and calls a protected endpoint.
 
 This is a local development and CI setup, not a production deployment. Rate limits are kept in memory, so each API process counts requests separately. Running more than one needs a shared store.
 
