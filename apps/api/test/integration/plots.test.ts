@@ -2,6 +2,7 @@ import { createPlotSchema, MAX_POLYGON_POSITIONS } from '@asili-trace/shared';
 import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lockForCheck, type Tx } from '../../src/db.js';
+import { isTimeout } from '../../src/errors.js';
 import { createPlot } from '../../src/plots.js';
 import {
   Harness,
@@ -399,6 +400,44 @@ describe('plots', () => {
   });
 
   describe('time limits', () => {
+    // Two combs at right angles cross at the most places for their number of positions.
+    const teeth = Math.floor((MAX_POLYGON_POSITIONS - 4) / 4);
+    const size = 200;
+    const comb = (place: Position, vertical: boolean) => {
+      const at = (along: number, across: number): Position =>
+        vertical ? offset(place, across, along) : offset(place, along, across);
+      const ring: Position[] = [at(0, 0), at(size, 0)];
+      for (let tooth = teeth - 1; tooth >= 0; tooth -= 1) {
+        const [start, end] = [(tooth * size) / teeth, ((tooth + 0.5) * size) / teeth];
+        ring.push(at(end, 10), at(end, size), at(start, size), at(start, 10));
+      }
+      return { type: 'Polygon', coordinates: [[...ring, at(0, 0)]] };
+    };
+    // Depending on exactly when the limit is reached, PostgreSQL reports 57014, or PostGIS reports a
+    // GEOS interruption (XX000). Both shapes are also tested in test/errors.test.ts.
+    it('treats a slow geometry check stopped by the database as a timeout', async () => {
+      const place = randomPlace();
+      const [a, b] = [comb(place, false), comb(place, true)].map((shape) => JSON.stringify(shape));
+      const stopped = (query: (tx: Tx) => Promise<unknown>) =>
+        api.db.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL statement_timeout = '100ms'`;
+          return query(tx).then(
+            () => null,
+            (error: Error) => error,
+          );
+        });
+
+      const sleeping = await stopped((tx) => tx.$queryRaw`SELECT pg_sleep(2)`);
+      const geometry = await stopped(
+        (tx) => tx.$queryRaw`
+          SELECT ST_Area(ST_Intersection(ST_GeomFromGeoJSON(${a}), ST_GeomFromGeoJSON(${b})))`,
+      );
+
+      expect(sleeping && isTimeout(sleeping)).toBe(true);
+      expect(geometry && isTimeout(geometry)).toBe(true);
+      expect(isTimeout(new Error('something else'))).toBe(false);
+    });
+
     it('stops slow queries and stuck transactions', async () => {
       const [limits] = await api.db.$queryRaw<unknown[]>`
         SELECT current_setting('statement_timeout') AS "query",
@@ -428,26 +467,30 @@ describe('plots', () => {
       expect((await save()).statusCode).toBe(201);
     });
 
-    it('handles the most complex overlap allowed within the time limit', async () => {
-      // Two combs at right angles cross at the most places for their number of positions.
+    // Without load, the check took about 1.3 s. A slower or busy server may stop it instead.
+    // Either is fine: the promise is that no request holds the shared lock for longer than the limit.
+    it('never takes longer than the time limit, even for the most complex overlap allowed', async () => {
       const place = randomPlace();
-      const teeth = Math.floor((MAX_POLYGON_POSITIONS - 4) / 4);
-      const size = 200;
-      const comb = (vertical: boolean) => {
-        const at = (along: number, across: number): Position =>
-          vertical ? offset(place, across, along) : offset(place, along, across);
-        const ring: Position[] = [at(0, 0), at(size, 0)];
-        for (let tooth = teeth - 1; tooth >= 0; tooth -= 1) {
-          const [start, end] = [(tooth * size) / teeth, ((tooth + 0.5) * size) / teeth];
-          ring.push(at(end, 10), at(end, size), at(start, size), at(start, 10));
-        }
-        return { type: 'Polygon', coordinates: [[...ring, at(0, 0)]] };
-      };
-      expect(comb(false).coordinates[0]?.length).toBeGreaterThan(MAX_POLYGON_POSITIONS - 5);
+      expect(comb(place, false).coordinates[0]?.length).toBeGreaterThan(MAX_POLYGON_POSITIONS - 5);
 
-      await api.plot(clerk, await api.farmer(clerk), { geometry: comb(false) });
-      const crossing = await api.plot(clerk, await api.farmer(clerk), { geometry: comb(true) });
-      expect(rules(crossing)).toEqual(['plot_overlap']);
+      await api.plot(clerk, await api.farmer(clerk), { geometry: comb(place, false) });
+      const farmer = await api.farmer(clerk);
+      const started = Date.now();
+      const response = await api.call(
+        clerk,
+        'POST',
+        `/farmers/${farmer.id}/plots`,
+        api.plotInput({ geometry: comb(place, true) }),
+      );
+
+      // The 4 s database limit, plus time for the other queries in the request.
+      expect(Date.now() - started).toBeLessThan(6_000);
+      if (response.statusCode === 201) {
+        expect(rules(response.json<PlotBody>())).toEqual(['plot_overlap']);
+      } else {
+        expect(response.statusCode).toBe(503);
+        expect(await api.db.plot.count({ where: { farmerId: farmer.id } })).toBe(0);
+      }
     });
   });
 

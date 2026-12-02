@@ -88,21 +88,39 @@ export function registerErrorHandling(app: FastifyInstance): void {
   });
 }
 
-/** True if PostgreSQL stopped a query (57014) or Prisma's transaction limit was reached (P2028). */
-function isTimeout(error: Error): boolean {
-  return sqlStateOf(error) === '57014' || ('code' in error && error.code === 'P2028');
+/**
+ * True if the database stopped a query for taking too long (57014), or Prisma's transaction limit
+ * was reached (P2028). When the limit interrupts PostGIS's geometry library, PostgreSQL reports a
+ * general internal error (XX000) from GEOS instead, so that's recognised by its message.
+ */
+export function isTimeout(error: Error): boolean {
+  const cause = databaseCauseOf(error);
+  return (
+    cause?.originalCode === '57014' ||
+    (cause?.originalCode === 'XX000' &&
+      cause.originalMessage?.includes('GEOS Error: InterruptedException') === true) ||
+    ('code' in error && error.code === 'P2028')
+  );
 }
 
 /** PostgreSQL's five-character error code, such as 42601 for a syntax error. */
 function sqlStateOf(error: Error): string | undefined {
+  return databaseCauseOf(error)?.originalCode;
+}
+
+/** PostgreSQL's error code and message. The message can include data, so it must never be logged. */
+function databaseCauseOf(error: Error) {
   const parsed = z
     .object({
       meta: z.object({
         driverAdapterError: z.object({
-          cause: z.object({ originalCode: z.string().regex(/^[0-9A-Z]{5}$/) }),
+          cause: z.object({
+            originalCode: z.string().regex(/^[0-9A-Z]{5}$/),
+            originalMessage: z.string().optional(),
+          }),
         }),
       }),
     })
     .safeParse(error);
-  return parsed.data?.meta.driverAdapterError.cause.originalCode;
+  return parsed.data?.meta.driverAdapterError.cause;
 }
