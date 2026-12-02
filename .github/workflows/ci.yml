@@ -14,6 +14,7 @@ concurrency:
 
 env:
   NEXT_TELEMETRY_DISABLED: '1'
+  EXPO_NO_TELEMETRY: '1'
 
 # Actions are pinned to commits because tags can be moved to different code.
 jobs:

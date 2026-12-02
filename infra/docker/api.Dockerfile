@@ -9,6 +9,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY apps/field/package.json apps/field/
 RUN pnpm install --frozen-lockfile --filter asili-trace --filter @asili-trace/api...
 COPY packages/shared packages/shared
 COPY apps/api apps/api
