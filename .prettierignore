@@ -3,6 +3,9 @@ dist
 .next
 next-env.d.ts
 apps/api/src/generated
+.expo
+apps/field/android
+apps/field/ios
 playwright-report
 test-results
 services/ml

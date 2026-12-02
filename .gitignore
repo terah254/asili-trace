@@ -11,6 +11,10 @@ dist/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+# Expo: local state, and native projects created by `expo prebuild`
+.expo/
+apps/field/android/
+apps/field/ios/
 # Prisma client, created by `pnpm generate`
 apps/api/src/generated/
 coverage/

@@ -5,6 +5,9 @@
 **/.next
 **/*.tsbuildinfo
 apps/api/src/generated
+**/.expo
+apps/field/android
+apps/field/ios
 **/playwright-report
 **/test-results
 **/.venv

@@ -11,6 +11,9 @@ export default defineConfig([
     '**/.next/**',
     '**/next-env.d.ts',
     'apps/api/src/generated/**',
+    'apps/field/android/**',
+    'apps/field/ios/**',
+    'apps/field/.expo/**',
     '**/playwright-report/**',
     '**/test-results/**',
     'services/**',
@@ -27,6 +30,10 @@ export default defineConfig([
     files: ['apps/web/**/*.{ts,tsx}'],
     extends: [nextPlugin.configs['core-web-vitals'], reactHooks.configs.flat.recommended],
     settings: { next: { rootDir: 'apps/web' } },
+  },
+  {
+    files: ['apps/field/**/*.{ts,tsx}'],
+    extends: [reactHooks.configs.flat.recommended],
   },
   prettier,
 ]);

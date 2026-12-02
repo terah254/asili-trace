@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Asili Field",
+    "slug": "asili-field",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["android"],
+    "android": {
+      "package": "org.asilitrace.field",
+      "allowBackup": false,
+      "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION"]
+    },
+    "plugins": [
+      ["expo-sqlite", { "useSQLCipher": true }],
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}
