@@ -41,6 +41,7 @@ Choices made where the spec was unclear, or where current tools and the spec did
 
 22. **The acceptance test runs the real sync code against the real API.** It doesn't use a phone. The storage code runs on Node's built-in SQLite with the same SQL. "Airplane mode" and lost responses come from a network layer the test controls. A test on a real phone or emulator is still needed.
 23. **The Android bundle is built in CI.** `pnpm build` now runs `expo export --platform android`. This checks that Metro and Hermes can build the app, without needing an Android SDK.
+24. **Two moderate advisories are accepted for now.** They're in `minimatch` ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)). It's only used by `@expo/fingerprint`, a build tool that matches patterns against the project's own files, so no outside input reaches it. The fixes are in `minimatch` 11, a new major version. Forcing it could break Expo builds, so we'll wait for Expo to update. `pnpm audit` reports no high or critical issues.
 
 ## Milestone 1 (2 December 2026)
 
