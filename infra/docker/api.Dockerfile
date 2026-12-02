@@ -15,18 +15,10 @@ COPY packages/shared packages/shared
 COPY apps/api apps/api
 RUN pnpm --filter @asili-trace/api... run build
 RUN pnpm --filter @asili-trace/api deploy --prod /out
-
-# Applies database migrations, then exits. Building this stage also downloads Prisma's schema
-# engine, so it isn't downloaded when the container starts.
-FROM build AS migrate
-# Prisma checks the OpenSSL version to choose the right engine. Without OpenSSL, it has to guess.
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl \
-  && rm -rf /var/lib/apt/lists/*
-WORKDIR /repo/apps/api
-RUN node_modules/.bin/prisma version
-USER node
-CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
+# The migration tool needs the development dependencies too, because that's where the Prisma
+# command-line tool is. It also needs the migrations and Prisma's settings.
+RUN pnpm --filter @asili-trace/api deploy /migrate \
+  && cp -r apps/api/prisma apps/api/prisma.config.ts /migrate/
 
 # The containers don't use npm, Corepack or Yarn, which come with the Node.js image.
 FROM node AS node-files
@@ -39,6 +31,16 @@ FROM scratch AS base
 COPY --from=node-files / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENTRYPOINT ["docker-entrypoint.sh"]
+
+# Applies database migrations, then exits. Prisma uses Debian's OpenSSL library, which the base
+# image includes. Building this stage downloads Prisma's schema engine, so it isn't downloaded
+# when the container starts.
+FROM base AS migrate
+WORKDIR /srv/migrate
+COPY --from=build /migrate ./
+RUN node_modules/.bin/prisma version
+USER node
+CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
 FROM base AS runtime
 ENV NODE_ENV=production
