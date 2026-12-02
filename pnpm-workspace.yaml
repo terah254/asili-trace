@@ -20,3 +20,9 @@ allowBuilds:
 overrides:
   # GHSA-7589-6fvf-x4pw. Prisma 7.10.1's command-line tool pins effect 3.20.0, which is affected.
   '@prisma/config>effect': 3.22.5
+
+# pnpm 12 also asks before a package can give instructions to AI coding agents ("skills").
+# These are denied: they are third-party instructions, and the project doesn't need them.
+permissions:
+  expo-sqlite:
+    skills: false
