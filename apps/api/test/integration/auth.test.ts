@@ -349,22 +349,26 @@ describe('signing in', () => {
     const input = { email: `${uuidv7()}@Example.test`, password: PASSWORD, name: 'Admin' };
     const create = () => createFirstAdmin(api.db, api.privacy, input);
 
-    // Rolled back below, so admins used by other test files stay active.
+    // Rolled back below, so admins used by other test files stay active. It uses one snapshot for
+    // the whole transaction, so admins other test files create meanwhile can't appear in it.
     const rollback = new Error('rollback');
     await expect(
-      api.db.$transaction(async (tx) => {
-        await tx.user.updateMany({ where: { role: 'admin' }, data: { active: false } });
-        // Runs inside this transaction instead of starting its own.
-        const db = { $transaction: (run: (inner: typeof tx) => unknown) => run(tx) };
-        const id = await createFirstAdmin(db as unknown as typeof api.db, api.privacy, input);
-        expect(await tx.user.findUnique({ where: { id } })).toMatchObject({
-          role: 'admin',
-          organisationId: null,
-          email: input.email.toLowerCase(),
-        });
-        expect(await tx.event.count({ where: { entityId: id, type: 'user.created' } })).toBe(1);
-        throw rollback;
-      }),
+      api.db.$transaction(
+        async (tx) => {
+          await tx.user.updateMany({ where: { role: 'admin' }, data: { active: false } });
+          // Runs inside this transaction instead of starting its own.
+          const db = { $transaction: (run: (inner: typeof tx) => unknown) => run(tx) };
+          const id = await createFirstAdmin(db as unknown as typeof api.db, api.privacy, input);
+          expect(await tx.user.findUnique({ where: { id } })).toMatchObject({
+            role: 'admin',
+            organisationId: null,
+            email: input.email.toLowerCase(),
+          });
+          expect(await tx.event.count({ where: { entityId: id, type: 'user.created' } })).toBe(1);
+          throw rollback;
+        },
+        { isolationLevel: 'RepeatableRead' },
+      ),
     ).rejects.toBe(rollback);
 
     await api.user('admin', null);
