@@ -12,22 +12,23 @@ This page describes the database as of Milestone 1. The tables are defined in [s
 
 ## Tables
 
-| Table           | What it holds                                                                                                            |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `organisation`  | Cooperatives, processors, exporters and importers                                                                        |
-| `user`          | Staff accounts and roles. Clerks have a PIN hash. Everyone else has an email and password hash                           |
-| `device`        | A clerk's registered phone, with a hash of its secret                                                                    |
-| `session`       | One sign-in, with a fixed end date                                                                                       |
-| `refresh_token` | Refresh token hashes, and when each one was used                                                                         |
-| `farmer`        | Encrypted name, phone and national ID. Phone and ID also have HMACs, for finding duplicates                              |
-| `consent_text`  | The exact wording of each consent version. Append-only                                                                   |
-| `consent`       | Each time a farmer gave consent, and any withdrawal                                                                      |
-| `plot`          | Location, area calculated by PostGIS, how it was captured, status and flags                                              |
-| `delivery`      | Only what's needed to enforce consent. Milestone 3 adds the rest                                                         |
-| `flag`          | Problems found by the checks. Milestone 1 only opens flags. Milestone 3 adds explaining and resolving them               |
-| `event`         | The payload and hash for each change. Append-only, except that Milestone 4 can set `anchor_batch_id` once                |
-| `audit_log`     | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it |
-| `config`        | Settings a partner must confirm. Every value is currently a placeholder                                                  |
+| Table             | What it holds                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `organisation`    | Cooperatives, processors, exporters and importers                                                                        |
+| `user`            | Staff accounts and roles. Clerks have a PIN hash. Everyone else has an email and password hash                           |
+| `device`          | A clerk's registered phone, with a hash of its secret                                                                    |
+| `session`         | One sign-in, with a fixed end date                                                                                       |
+| `refresh_token`   | Refresh token hashes, and when each one was used                                                                         |
+| `farmer`          | Encrypted name, phone and national ID. Phone and ID also have HMACs, for finding duplicates                              |
+| `consent_text`    | The exact wording of each consent version. Append-only                                                                   |
+| `consent`         | Each time a farmer gave consent, and any withdrawal                                                                      |
+| `plot`            | Location, area calculated by PostGIS, how it was captured, status and flags                                              |
+| `delivery`        | Only what's needed to enforce consent. Milestone 3 adds the rest                                                         |
+| `flag`            | Problems found by the checks. Milestone 1 only opens flags. Milestone 3 adds explaining and resolving them               |
+| `event`           | The payload and hash for each change. Append-only, except that Milestone 4 can set `anchor_batch_id` once                |
+| `audit_log`       | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it |
+| `config`          | Settings a partner must confirm. Every value is currently a placeholder                                                  |
+| `idempotency_key` | Keys the field app used to make retries safe, and the record each one created. Never the response itself                 |
 
 Every event and audit entry that belongs to an organisation stores its ID. Admins don't have to belong to an organisation. If an admin doesn't, events about that admin's account don't either.
 
@@ -40,6 +41,22 @@ The other tables in SPEC section 5 will be added by the milestone that first use
 | M5        | `quality_test`                                   |
 | M6        | `compliance_check`                               |
 | M7        | `payment`                                        |
+
+## Records from the field app
+
+The field app works offline, so it names new farmers, plots and deliveries itself, with UUIDv7 IDs. A plot or delivery recorded offline can then refer to a farmer who isn't synced yet. The API only accepts UUIDv7 IDs. An ID that's already used gets a 409 error, and nothing is saved.
+
+Every request from the app has an `Idempotency-Key` header:
+
+- **First use:** the key is saved with the user, the operation and a hash of the request, in the same transaction as the change.
+- **Same key again:** the API returns the record it already saved, with `Idempotent-Replayed: true`, and changes nothing.
+- **Same key at the same time:** if a request with that key is still in progress, PostgreSQL makes the second one wait for it.
+- **Same key, different request:** a key used for a different operation or different data gets a 422 error.
+- **Failed requests:** if the first request failed, nothing was saved, so the same key can be used again.
+- **What's stored:** only the record's ID, not the response, because responses can contain personal data. A replay returns the record as it is now, which may have changed since.
+- **Access:** replays still go through the access checks.
+
+Keys are never deleted yet. Milestone 8 should remove old ones.
 
 ## Rules enforced by the database
 
@@ -115,13 +132,14 @@ Coordinates are rounded to 9 decimal places (about 0.1 mm) before they're checke
 
 Invalid boundaries, such as ones that cross themselves or have no area, are refused with a 422 error. Other problems are saved as flags:
 
-| Rule              | Checks for                                                          | Severity | Plot status |
-| ----------------- | ------------------------------------------------------------------- | -------- | ----------- |
-| `mocked_location` | The phone reported a mocked location. No other check is run         | High     | `rejected`  |
-| `plot_overlap`    | Overlap with another farmer's polygon above the limit               | High     | `flagged`   |
-| `area_too_large`  | Area above the maximum                                              | High     | `flagged`   |
-| `area_too_small`  | Area below the minimum, or too small to show in four decimal places | Medium   | `flagged`   |
-| `gps_accuracy`    | GPS accuracy worse than the limit                                   | Medium   | `flagged`   |
+| Rule                       | Checks for                                                          | Severity | Plot status |
+| -------------------------- | ------------------------------------------------------------------- | -------- | ----------- |
+| `mocked_location`          | The phone reported a mocked location. No other check is run         | High     | `rejected`  |
+| `plot_overlap`             | Overlap with another farmer's polygon above the limit               | High     | `flagged`   |
+| `area_too_large`           | Area above the maximum                                              | High     | `flagged`   |
+| `area_too_small`           | Area below the minimum, or too small to show in four decimal places | Medium   | `flagged`   |
+| `gps_accuracy`             | GPS accuracy worse than the limit                                   | Medium   | `flagged`   |
+| `impossible_walking_speed` | A walked boundary needed a speed above the limit between two points | High     | `flagged`   |
 
 Rejected plots can't be used for deliveries. Flagged plots still can, because Milestone 3 adds the rules for resolving flags.
 
@@ -131,23 +149,23 @@ Rejected plots can't be used for deliveries. Flagged plots still can, because Mi
 
 Plot overlap checks run one at a time across the whole platform, and so do duplicate checks. This makes sure that records saved at the same moment are compared, but it may need changing when there's a lot of traffic.
 
-**Safety limits:** a polygon can have at most 500 positions, counting all its rings. Complex shapes can make overlap checks very slow, and saves share a lock. Any API query that takes more than 4 seconds, including time spent waiting for a lock, is stopped. The API then returns a 503 error and saves nothing. Milestone 2's field app must simplify longer walks before uploading them. Many complex plots in one area could still make new saves there time out, so review this before the pilot.
+**Safety limits:** a polygon can have at most 500 positions, counting all its rings. Complex shapes can make overlap checks very slow, and saves share a lock. Any API query that takes more than 4 seconds, including time spent waiting for a lock, is stopped. The API then returns a 503 error and saves nothing. The field app stops a walk before it reaches the limit. Many complex plots in one area could still make new saves there time out, so review this before the pilot.
 
-Not included yet:
+**Walked boundaries** include a `track` with the time and GPS accuracy of each point of the outer ring, except the closing point. Times must increase and can't be in the future. `gpsAccuracyM` must be the worst accuracy in the track. Before working out the speed between two points, the API subtracts both points' accuracy from the distance, so normal GPS drift doesn't look like movement. Fast walks are flagged, not rejected, because cheap phones' GPS can jump.
 
-- Walking speed is part of Milestone 2, because it needs a time for each point.
-- Protected areas are optional in the spec, and no map layer has been chosen.
+Not included yet: protected areas, which are optional in the spec. No map layer has been chosen.
 
 ## Settings
 
 Plot limits come from the `config` table. There are no fallback values in the code: if a setting is missing or invalid, plots can't be saved. Every value below is a **placeholder** marked `TODO(confirm-with-partner)` and `confirmed_by_partner = false`:
 
-| Key                    | Placeholder |
-| ---------------------- | ----------- |
-| `plot.min_area_ha`     | 0.01        |
-| `plot.max_area_ha`     | 20          |
-| `plot.max_overlap_pct` | 10          |
-| `gps.max_accuracy_m`   | 20          |
+| Key                         | Placeholder |
+| --------------------------- | ----------- |
+| `plot.min_area_ha`          | 0.01        |
+| `plot.max_area_ha`          | 20          |
+| `plot.max_overlap_pct`      | 10          |
+| `gps.max_accuracy_m`        | 20          |
+| `gps.max_walking_speed_mps` | 3           |
 
 The consent text `draft-0-en` is also a placeholder. It can't be edited or deleted, and **must not be used with real farmers**. Approved English and Swahili text must be added as new versions.
 

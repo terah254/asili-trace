@@ -1,6 +1,6 @@
 # Architecture
 
-This page separates what exists today (Milestone 1) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
+This page separates what exists today (Milestone 2) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
 
 ## What exists today
 
@@ -14,7 +14,9 @@ Docker Compose runs four services. A fifth, `migrate`, applies database migratio
 | `ml`      | Python 3.12, FastAPI    | `GET /health`                                                                        | 8100                  |
 | `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps                 | 5440                  |
 
-Only the API and `migrate` use the database. The web app and ML service don't call the API yet. The tables, event format and checks are described in [data-model.md](data-model.md), and personal data is described in [data-processing-register.md](data-processing-register.md).
+Only the API and `migrate` use the database. The web app and ML service don't call the API yet.
+
+The **field app** (`apps/field`) is an Android app for clerks, built with Expo SDK 58. It isn't part of Docker Compose. It works offline, keeps an encrypted copy of what clerks need, and sends their work to the API when the phone has a connection. See [its README](../apps/field/README.md). The tables, event format and checks are described in [data-model.md](data-model.md), and personal data is described in [data-processing-register.md](data-processing-register.md).
 
 ### How a request is handled
 
@@ -54,10 +56,12 @@ Unexpected errors return a general message. Database errors are only logged by t
 | `POST /farmers/:id/consents`, `/farmers/:id/consents/withdraw`                       | The cooperative's staff                          |
 | `GET /farmers/:id/plots`, `/farmers/:id/deliveries`, `/plots/:id`, `/deliveries/:id` | The cooperative's staff and admins               |
 | `POST /farmers/:id/plots`, `POST /deliveries`                                        | The cooperative's staff                          |
+| `GET /plots` (no exact locations), `GET /consent-texts`                              | The cooperative's staff and admins               |
+| `GET /me`                                                                            | Anyone signed in                                 |
 
 "Staff" means clerks and managers. Managers can list all the users in their cooperative, but can only add or deactivate clerks. Most lists accept `limit` (up to 100) and `after` (the last ID on the previous page). A farmer's plots are returned in one list.
 
-`POST /farmers` saves the farmer and their consent together. Every error looks like `{"error":{"code":"...","message":"..."}}`. Input errors also include `issues`.
+`POST /farmers` saves the farmer and their consent together. The POST endpoints the field app uses accept an `Idempotency-Key` header and IDs chosen by the phone (see [data-model.md](data-model.md#records-from-the-field-app)). Every error looks like `{"error":{"code":"...","message":"..."}}`. Input errors also include `issues`.
 
 ### Health, builds and tests
 
@@ -75,7 +79,6 @@ This is a local development and CI setup, not a production deployment. Rate limi
 
 | Milestone | Main additions                                                                    |
 | --------- | --------------------------------------------------------------------------------- |
-| M2        | Offline-first field app, walking-speed checks and syncing                         |
 | M3        | Lots, processing, the remaining fraud rules, resolving flags, SMS, USSD and EPCIS |
 | M4        | Merkle batches anchored on Hedera testnet, and public verification in the browser |
 | M5        | Anomaly scoring and the macadamia quality module                                  |

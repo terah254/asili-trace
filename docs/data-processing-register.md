@@ -18,19 +18,35 @@ This page lists the personal data the software handles as of Milestone 1, to sup
 
 The lawful basis hasn't been confirmed for any of these. Where an adviser needs to decide, the table gives a starting point only. The software requires farmer consent, but that alone doesn't decide the legal basis. It also doesn't decide what can be kept after consent is withdrawn.
 
-| #   | Activity                   | Whose data | Personal data                                                                                      | Purpose                                                        | Lawful basis: `TODO(confirm-with-partner)`           |
-| --- | -------------------------- | ---------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------- |
-| 1   | Farmer register            | Farmers    | Name, member number, optional phone, national ID and gender                                        | Identify members, support traceability and find duplicates     | Consent is the starting point                        |
-| 2   | Consent records            | Farmers    | Text version, channel, times, and which staff member recorded it                                   | Show what was agreed and respect withdrawals                   | Confirm, including for records kept after withdrawal |
-| 3   | Plot mapping               | Farmers    | Exact location, area, capture time, GPS accuracy, and which device and user                        | Show where the crop was grown and find incorrect or fake plots | Consent is the starting point                        |
-| 4   | Deliveries                 | Farmers    | Crop, weight, grade, time, collection point, and which clerk                                       | Link the crop to its origin                                    | Consent is the starting point                        |
-| 5   | Flags                      | Farmers    | Rule, severity and a message without personal details                                              | Help staff review possible errors and fraud                    | Confirm                                              |
-| 6   | Staff accounts and devices | Staff      | Name, role, email, hashed password or PIN, phone label, sign-in times and lockouts                 | Control access                                                 | Confirm, including how staff are told                |
-| 7   | Events and audit log       | Everyone   | Record and user IDs, device IDs, times, HMACs, hashes, and event details such as collection points | Show who changed what, and make tampering detectable later     | Confirm, including for records kept after withdrawal |
+| #   | Activity                    | Whose data | Personal data                                                                                                                 | Purpose                                                        | Lawful basis: `TODO(confirm-with-partner)`           |
+| --- | --------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------- |
+| 1   | Farmer register             | Farmers    | Name, member number, optional phone, national ID and gender                                                                   | Identify members, support traceability and find duplicates     | Consent is the starting point                        |
+| 2   | Consent records             | Farmers    | Text version, channel, times, and which staff member recorded it                                                              | Show what was agreed and respect withdrawals                   | Confirm, including for records kept after withdrawal |
+| 3   | Plot mapping                | Farmers    | Exact location, area, capture time, GPS accuracy, and which device and user                                                   | Show where the crop was grown and find incorrect or fake plots | Consent is the starting point                        |
+| 4   | Deliveries                  | Farmers    | Crop, weight, grade, time, collection point, and which clerk                                                                  | Link the crop to its origin                                    | Consent is the starting point                        |
+| 5   | Flags                       | Farmers    | Rule, severity and a message without personal details                                                                         | Help staff review possible errors and fraud                    | Confirm                                              |
+| 6   | Staff accounts and devices  | Staff      | Name, role, email, hashed password or PIN, phone label, sign-in times and lockouts                                            | Control access                                                 | Confirm, including how staff are told                |
+| 7   | Events and audit log        | Everyone   | Record and user IDs, device IDs, times, HMACs, hashes, and event details such as collection points                            | Show who changed what, and make tampering detectable later     | Confirm, including for records kept after withdrawal |
+| 8   | Field app on clerks' phones | Farmers    | Names, member numbers, consent status, plot areas and statuses, and the clerk's own unsent records, including exact locations | Let clerks work without a connection                           | Same as activities 1 to 4                            |
 
 National ID and gender are optional. **Before the pilot, decide whether each is needed at all.** If not, don't collect it. Location data could reveal where a family lives, so treat it as sensitive even if the law doesn't class it that way.
 
 Each flag only says that a record needs checking. It isn't proof that anyone did something wrong. A mocked location is the only problem that blocks something automatically: deliveries can't be linked to that plot. Staff need a fair process to review and correct flags. The review screens are planned for Milestone 3.
+
+## Data on clerks' phones
+
+The field app keeps a copy of its cooperative's farmer list on each clerk's phone, so clerks can work offline.
+
+- **What's stored:**
+  - Names, member numbers and consent status for every farmer in the cooperative.
+  - Plot areas and statuses, but not exact locations.
+  - Whatever the clerk records that isn't sent yet, including exact locations, phone numbers and national IDs.
+- **Removed after sending:** once a record is sent, the phone deletes the request's contents. It keeps only what the lists above describe.
+- **Encryption:** the phone's database is encrypted with SQLCipher. The key is kept in the Android Keystore. The app won't run on a build without SQLCipher.
+- **Backups:** Android backups are off for the app, so nothing goes to cloud backups.
+- **Location:** only used while the app is open, and never in the background.
+- **Lost or stolen phone:** a manager revokes it with `POST /devices/:id/revoke`. That ends its sessions straight away. The data stays encrypted on the phone, but anyone who can unlock the phone and open the app might still see the farmer list. `TODO(confirm-with-partner)`: decide whether phones need a screen lock, and how long the app keeps the list without syncing.
+- **Uninstalling** the app deletes its database and keys.
 
 ## Who can see the data
 
@@ -43,7 +59,7 @@ Each flag only says that a record needs checking. It isn't proof that anyone did
 - **Other roles:** auditors, processors and exporters can't see any of this yet. Auditors and importers only get access when lots can be shared with them, from Milestone 3.
 - **Other cooperatives:** the API returns the same "not found" error for another cooperative's record as for one that doesn't exist. A duplicate or overlap flag may come from a record in another cooperative. It doesn't name the record or cooperative, but it does show that a match exists somewhere. Partners must agree to this before the pilot.
 - **Database access:** anyone with direct access to the database can read everything that isn't encrypted or hashed, including exact locations.
-- **Other companies:** Milestone 1 doesn't send personal data to other companies or to any blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding SMS, USSD, M-Pesa, Whisp or Hedera.
+- **Other companies:** Milestones 1 and 2 don't send personal data to other companies or to any blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding SMS, USSD, M-Pesa, Whisp or Hedera.
 
 ## Security measures
 

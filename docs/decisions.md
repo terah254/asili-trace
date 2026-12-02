@@ -2,6 +2,46 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 2 (2 December 2026)
+
+### Packages and tools
+
+1. **Expo SDK 58.** It was the latest SDK, with React Native 0.88.1 and React 19.3.0. The field app's packages are pinned to the versions Expo recommends, and `expo install --check` reports no mismatches. The web app keeps React 19.3.1. pnpm gives each app its own copy, and the field app has only one React.
+2. **pnpm stays strict.** Expo has supported pnpm's isolated installs since SDK 54, so we don't use `nodeLinker: hoisted`. The release-age rule and blocked install scripts still apply. None of the Expo packages asked to run an install script.
+3. **Agent instructions from packages are denied.** pnpm 12 asks before a package can give instructions to AI coding agents ("skills"). `expo-sqlite` asked to. That would put third-party instructions in front of any AI assistant working on this repo, so `pnpm-workspace.yaml` denies it.
+4. **A development build is needed.** Expo Go doesn't include SQLCipher, and the SDK 58 Expo Go app may not have reached the stores yet. The app needs a development build made with Android Studio, which also needs the NDK and CMake to compile SQLCipher.
+5. **`isWellFormed` is no longer used in input checks.** Hermes, the app's JavaScript engine, may not support it. The shared schemas use a small function instead, and tests compare it with Node's version.
+
+### Offline records and sync
+
+6. **The phone chooses record IDs.** This lets records made offline refer to each other without the server translating IDs. The IDs must be UUIDv7, and an ID that's already used is refused.
+7. **Retries use idempotency keys, sent one request at a time.** Each outbox entry's ID is its `Idempotency-Key`. The server saves the key in the same transaction as the change, so a key can't exist without its change, or the other way round. Requests are sent in the order they were made, and only one sync runs at a time.
+8. **Only record IDs are kept for replays.** Responses can contain decrypted personal data, so they aren't stored. A replay returns the record as it is now.
+9. **Refused requests don't block the rest.** If the server refuses a request, for example after a withdrawal, the phone marks it as failed and sends the rest. Requests that depend on it fail on the server too. Network errors and "busy" replies stop the sync, so it tries again later.
+10. **Consent is still checked when records reach the server.** A delivery recorded offline before a withdrawal is refused if it arrives after it. The acceptance test shows this case clearly on the phone. It's still the open question from M1: a partner needs to decide.
+11. **A lost refresh response means entering the PIN again.** Reusing a refresh token ends the session (M1 decision 29). If a refresh response is lost, the clerk has to enter their PIN again. Unsent records are kept.
+12. **Downloads happen at most once an hour.** The app downloads the whole farmer and plot lists then, unless the clerk taps "Sync now". Only downloading what changed would save data, but needs change tracking on the server.
+
+### Location and anti-spoofing
+
+13. **A mocked location is refused on the phone.** It's never saved or sent, and one mocked point abandons a whole walk. The server still rejects any plot marked as mocked. Both depend on Android reporting mock locations, which a modified app could hide.
+14. **Walking speed allows for GPS accuracy.** The API subtracts both points' accuracy from the distance before working out the speed. This avoids flagging normal GPS drift. Fast walks are flagged, not rejected. The 3 m/s limit is a placeholder.
+15. **Walks can have at most 499 points.** The phone only records a new point once it has moved further than the GPS accuracy, and stops before the server's 500-position limit.
+16. **No map drawing yet.** Plots can be a point or a walked boundary. The spec also mentions drawing on a map, but that needs map tiles, which use mobile data, and possibly an API key. The walk is shown as a simple shape without a map.
+17. **Quality tests aren't recorded yet.** The spec lists them on the delivery screen, but the `quality_test` table and its rules belong to Milestones 3 and 5.
+
+### Privacy on the phone
+
+18. **The phone's database is encrypted.** It uses SQLCipher, with a random key in the Android Keystore through expo-secure-store. The app checks `PRAGMA cipher_version` and refuses to run without it, because `PRAGMA key` is silently ignored on a build without SQLCipher.
+19. **Request contents are deleted after sending.** Android backups are turned off. The phone keeps no exact plot locations once they're sent.
+20. **"Read aloud" is only checked on the phone.** The clerk must tick that they read the consent text aloud. The server doesn't record this yet. If partners want it as evidence, add it to the consent record.
+21. **The Swahili text is a draft.** It's marked `TODO(confirm-with-partner)` until a native speaker checks it.
+
+### Tests
+
+22. **The acceptance test runs the real sync code against the real API.** It doesn't use a phone. The storage code runs on Node's built-in SQLite with the same SQL. "Airplane mode" and lost responses come from a network layer the test controls. A test on a real phone or emulator is still needed.
+23. **The Android bundle is built in CI.** `pnpm build` now runs `expo export --platform android`. This checks that Metro and Hermes can build the app, without needing an Android SDK.
+
 ## Milestone 1 (2 December 2026)
 
 ### Packages and tools

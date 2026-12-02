@@ -2,7 +2,7 @@
 
 Asili Trace is an open-source platform that will prove where a lot of Kenyan coffee or macadamia came from, from farmer delivery to export. The full plan is in [SPEC.md](SPEC.md).
 
-**Status: Milestone 1 (data model, sign-in, farmers, consent and plots).** The API can register farmers with their consent, map and check plots, and record basic deliveries. It also creates a hashed event for each change. There are no field app, web dashboard or Hedera features yet.
+**Status: Milestone 2 (field app).** The API can register farmers with their consent, map and check plots, and record basic deliveries. It also creates a hashed event for each change. The Android field app lets clerks do this offline and syncs each record exactly once. There are no web dashboards or Hedera features yet.
 
 **Don't use it with real farmers.** The consent text and plot limits are placeholders, and the [data processing register](docs/data-processing-register.md) lists what still needs to be decided.
 
@@ -12,7 +12,7 @@ Asili Trace is an open-source platform that will prove where a lot of Kenyan cof
 | ----------------- | ----------------------------------------------------------------------------- |
 | `apps/api`        | API (TypeScript, Fastify, Prisma) and database migrations                     |
 | `apps/web`        | Web app (Next.js)                                                             |
-| `apps/field`      | Placeholder for the field app, planned for Milestone 2                        |
+| `apps/field`      | Android field app for clerks (Expo). See [its README](apps/field/README.md)   |
 | `services/ml`     | ML service (Python 3.12, FastAPI)                                             |
 | `packages/shared` | Request schemas, RFC 8785 JSON and hashing, shared by the TypeScript packages |
 | `infra`           | Docker Compose services, Dockerfiles and the `.env` setup script              |
@@ -86,7 +86,7 @@ npm test
 pnpm build
 ```
 
-Use `pnpm test:unit` for the tests that don't need a database.
+Use `pnpm test:unit` for the tests that don't need a database. `pnpm build` also builds the field app's Android JavaScript bundle. To run the field app on a phone or emulator, see [its README](apps/field/README.md).
 
 The web end-to-end test needs a build first, then a browser. Install Playwright's browser once:
 
