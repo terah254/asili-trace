@@ -1,8 +1,9 @@
 import type { HealthResponse } from '@asili-trace/shared';
 import cors from '@fastify/cors';
+import formbody from '@fastify/formbody';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { v7 as uuidv7 } from 'uuid';
 import { registerAccessControl } from './auth/access.js';
 import { registerAuthRoutes } from './auth/routes.js';
@@ -13,16 +14,30 @@ import { ApiError, registerErrorHandling } from './errors.js';
 import { Privacy } from './privacy.js';
 import { registerDeliveryRoutes } from './routes/deliveries.js';
 import { registerFarmerRoutes } from './routes/farmers.js';
+import { registerFlagRoutes } from './routes/flags.js';
+import { registerLotRoutes } from './routes/lots.js';
 import { registerOrganisationRoutes } from './routes/organisations.js';
 import { registerPlotRoutes } from './routes/plots.js';
 import { registerUserRoutes } from './routes/users.js';
+import { redactWebhookUrl, registerWebhookRoutes } from './routes/webhooks.js';
 
 /** Builds the API without listening on a port, so tests can call it in-process. */
 export async function buildApp(config: Config, db: Db): Promise<FastifyInstance> {
   const app = Fastify({
     // Fastify's built-in logger is pino, which writes structured JSON. Request bodies and headers
     // aren't logged.
-    logger: { level: config.LOG_LEVEL },
+    logger: {
+      level: config.LOG_LEVEL,
+      serializers: {
+        // Fastify's usual request fields, with the callback secret hidden.
+        req: (request: FastifyRequest) => ({
+          method: request.method,
+          url: redactWebhookUrl(request.url),
+          ...(request.hostname ? { host: request.hostname } : {}),
+          ...(request.ip ? { remoteAddress: request.ip } : {}),
+        }),
+      },
+    },
     // Saved in the audit log. Fastify's default IDs start again whenever the API restarts.
     genReqId: () => uuidv7(),
     trustProxy: config.TRUSTED_PROXIES.length > 0 ? config.TRUSTED_PROXIES : false,
@@ -38,10 +53,13 @@ export async function buildApp(config: Config, db: Db): Promise<FastifyInstance>
   });
   await app.register(cors, {
     origin: config.CORS_ORIGINS,
-    methods: ['GET', 'POST', 'PATCH'],
+    methods: ['GET', 'POST', 'PATCH', 'PUT'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
   });
   await app.register(rateLimit, { max: config.RATE_LIMIT_MAX, timeWindow: '1 minute' });
+  // Africa's Talking sends form-encoded callbacks. Every other endpoint is authenticated with a
+  // bearer token, not cookies, so accepting forms doesn't make cross-site requests possible.
+  await app.register(formbody);
   registerErrorHandling(app);
   registerAccessControl(app, db, config);
 
@@ -76,6 +94,9 @@ export async function buildApp(config: Config, db: Db): Promise<FastifyInstance>
   registerFarmerRoutes(app, context);
   registerPlotRoutes(app, context);
   registerDeliveryRoutes(app, context);
+  registerLotRoutes(app, context);
+  registerFlagRoutes(app, context);
+  registerWebhookRoutes(app, context);
 
   return app;
 }

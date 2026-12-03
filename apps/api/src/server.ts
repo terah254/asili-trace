@@ -1,11 +1,17 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db.js';
+import { Privacy } from './privacy.js';
+import { startSmsWorker } from './sms.js';
 
 const config = loadConfig(process.env);
 const db = createDb(config.DATABASE_URL);
 const app = await buildApp(config, db);
-app.addHook('onClose', () => db.$disconnect());
+const stopSms = startSmsWorker(db, new Privacy(config), config, app.log);
+app.addHook('onClose', async () => {
+  stopSms();
+  await db.$disconnect();
+});
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

@@ -8,7 +8,10 @@ import type { AppContext } from '../context.js';
 import type { Tx } from '../db.js';
 import { notFound, unprocessable } from '../errors.js';
 import type { Delivery } from '../generated/prisma/client.js';
+import { raiseFlags } from '../flags.js';
 import { runOnce } from '../idempotency.js';
+import { deliveryFlags } from '../rules.js';
+import { newReceiptCode, queueReceipt } from '../sms.js';
 import { COOP_READERS, COOP_STAFF, idParam, pageQuery, pastTime } from './common.js';
 import { farmerScope, findFarmer } from './farmers.js';
 
@@ -18,8 +21,11 @@ const deliveryResponse = (delivery: Delivery) => ({
   weightKg: delivery.weightKg.toFixed(3),
 });
 
-/** Milestone 1 only records deliveries. Milestone 3 adds lots, receipts and fraud rules. */
-export function registerDeliveryRoutes(app: FastifyInstance, { db }: AppContext): void {
+/**
+ * Records deliveries. Each one gets a receipt code, is checked against the yield limit and
+ * macadamia closure windows, and queues an SMS receipt, all in the same transaction.
+ */
+export function registerDeliveryRoutes(app: FastifyInstance, { db, config }: AppContext): void {
   const readOptions = { config: { access: COOP_READERS } };
 
   app.post('/deliveries', { config: { access: COOP_STAFF } }, async (request, reply) => {
@@ -61,8 +67,27 @@ export function registerDeliveryRoutes(app: FastifyInstance, { db }: AppContext)
           ...fields,
           deliveredAt: pastTime(body.deliveredAt, 'deliveredAt'),
           clerkId: actor.userId,
+          receiptCode: await newReceiptCode(tx),
         },
       });
+      const cooperative = await tx.organisation.findUniqueOrThrow({
+        where: { id: farmer.cooperativeId },
+      });
+      const queued = await queueReceipt(tx, config, farmer, {
+        id: created.id,
+        cooperativeName: cooperative.name,
+        deliveredAt: created.deliveredAt,
+        crop: created.crop,
+        weightKg: created.weightKg.toFixed(3),
+        grade: created.grade,
+        receiptCode: created.receiptCode,
+      });
+      if (queued) {
+        await tx.delivery.update({
+          where: { id: created.id },
+          data: { receiptSmsStatus: 'queued' },
+        });
+      }
       await recordChange(tx, sourceOf(request), {
         action: 'delivery.recorded',
         entity: { type: 'delivery', id: created.id },
@@ -78,6 +103,20 @@ export function registerDeliveryRoutes(app: FastifyInstance, { db }: AppContext)
           clerkId: created.clerkId,
         },
       });
+      const flags = await deliveryFlags(tx, {
+        id: created.id,
+        farmerId: farmer.id,
+        crop: created.crop,
+        deliveredAt: created.deliveredAt,
+        county: cooperative.county,
+      });
+      await raiseFlags(
+        tx,
+        sourceOf(request),
+        { type: 'delivery', id: created.id },
+        farmer.cooperativeId,
+        flags,
+      );
       return created.id;
     }
   });

@@ -71,7 +71,7 @@ export class Harness {
    */
   async call(
     user: Pick<TestUser, 'token'> | null,
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT',
     url: string,
     payload?: object,
     headers: Record<string, string> = {},
@@ -93,7 +93,7 @@ export class Harness {
   /** Makes a request that must succeed, and returns its JSON. */
   async ok<T>(
     user: TestUser,
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT',
     url: string,
     payload?: object,
   ): Promise<T> {

@@ -4,6 +4,7 @@ import { recordChange, type ChangeSource } from './changes.js';
 import type { Tx } from './db.js';
 import { ApiError, unprocessable } from './errors.js';
 import { pastTime } from './routes/common.js';
+import { cancelPendingSms } from './sms.js';
 
 /**
  * Stops the request if the farmer has no active consent. Call this in the same transaction that
@@ -122,6 +123,8 @@ export async function withdrawConsent(
       withdrawalRecordedById: source.userId,
     },
   });
+  // Stop processing new data and SMS for the farmer (SPEC section 6).
+  await cancelPendingSms(tx, farmer.id);
 
   const common = {
     farmerId: farmer.id,

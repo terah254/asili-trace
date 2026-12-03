@@ -275,11 +275,17 @@ describe('plots', () => {
     it('uses the limits in the config table, which are all unconfirmed placeholders', async () => {
       const settings = await api.db.config.findMany({ orderBy: { key: 'asc' } });
       expect(settings.map(({ key }) => key)).toEqual([
+        'dispatch.received_tolerance',
         'gps.max_accuracy_m',
         'gps.max_walking_speed_mps',
+        'macadamia.closure_windows',
+        'mass_balance.max_ratio',
+        'mass_balance.tolerance',
         'plot.max_area_ha',
         'plot.max_overlap_pct',
         'plot.min_area_ha',
+        'season.start',
+        'yield.max_kg_per_ha',
       ]);
       for (const setting of settings) {
         expect(setting.confirmedByPartner).toBe(false);

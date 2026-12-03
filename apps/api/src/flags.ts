@@ -3,6 +3,8 @@ import { recordChange, type ChangeSource } from './changes.js';
 import type { Tx } from './db.js';
 import type { FlagSeverity } from './generated/prisma/client.js';
 
+export type FlaggedEntity = 'plot' | 'farmer' | 'delivery' | 'lot';
+
 /** A problem found by a check. The message must not include personal data. */
 export interface FlagInput {
   readonly rule:
@@ -13,7 +15,11 @@ export interface FlagInput {
     | 'area_too_large'
     | 'plot_overlap'
     | 'duplicate_phone'
-    | 'duplicate_national_id';
+    | 'duplicate_national_id'
+    | 'closure_window'
+    | 'yield_ceiling'
+    | 'mass_balance'
+    | 'farmer_dispute';
   readonly severity: FlagSeverity;
   readonly message: string;
   /** Records from the same cooperative that caused the flag. Never include anyone else's. */
@@ -24,7 +30,7 @@ export interface FlagInput {
 export async function raiseFlags(
   tx: Tx,
   source: ChangeSource,
-  entity: { readonly type: 'plot' | 'farmer'; readonly id: string },
+  entity: { readonly type: FlaggedEntity; readonly id: string },
   organisationId: string,
   flags: readonly FlagInput[],
 ): Promise<void> {
@@ -48,4 +54,15 @@ export async function raiseFlags(
       after: { entity, rule, severity, status: 'open' },
     });
   }
+}
+
+/**
+ * High-severity flags that nobody has explained or resolved yet. While a lot has any, it can't be
+ * closed or dispatched (SPEC section 7.4).
+ */
+export function blockingFlags(tx: Tx, entity: { type: FlaggedEntity; id: string }) {
+  return tx.flag.findMany({
+    where: { entityType: entity.type, entityId: entity.id, severity: 'high', status: 'open' },
+    select: { id: true, rule: true, message: true },
+  });
 }

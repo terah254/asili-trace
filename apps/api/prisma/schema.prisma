@@ -81,9 +81,57 @@ enum ReceiptSmsStatus {
   not_sent
   queued
   sent
+  delivered
   failed
 
   @@map("receipt_sms_status")
+}
+
+enum Language {
+  en
+  sw
+
+  @@map("language")
+}
+
+enum ProductForm {
+  cherry
+  parchment
+  green
+  nuts_in_shell
+  kernel
+
+  @@map("product_form")
+}
+
+enum LotStatus {
+  open
+  closed
+  dispatched
+  received
+
+  @@map("lot_status")
+}
+
+enum Process {
+  pulping
+  drying
+  milling
+  cracking
+  sorting
+
+  @@map("process")
+}
+
+enum SmsStatus {
+  queued
+  sending
+  sent
+  delivered
+  failed
+  cancelled
+
+  @@map("sms_status")
 }
 
 enum FlagSeverity {
@@ -110,11 +158,16 @@ model Organisation {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  users   User[]
-  devices Device[]
-  farmers Farmer[]
-  flags   Flag[]
-  events  Event[]
+  users           User[]
+  devices         Device[]
+  farmers         Farmer[]
+  flags           Flag[]
+  events          Event[]
+  lotsOwned       Lot[]            @relation("LotOwner")
+  lotsHeld        Lot[]            @relation("LotHolder")
+  transformations Transformation[]
+  dispatchesSent  Dispatch[]       @relation("DispatchFrom")
+  dispatchesTo    Dispatch[]       @relation("DispatchTo")
 
   @@unique([type, name])
   @@map("organisation")
@@ -148,6 +201,11 @@ model User {
   deliveries          Delivery[]
   flagsResolved       Flag[]
   idempotencyKeys     IdempotencyKey[]
+  lotsCreated         Lot[]
+  lotInputsAdded      LotInput[]
+  transformations     Transformation[]
+  dispatchesSent      Dispatch[]       @relation("DispatchSentBy")
+  dispatchesReceived  Dispatch[]       @relation("DispatchReceivedBy")
 
   @@index([organisationId])
   @@map("user")
@@ -224,6 +282,8 @@ model Farmer {
   phoneHmac           String?  @map("phone_hmac") @db.Char(64)
   nationalIdHmac      String?  @map("national_id_hmac") @db.Char(64)
   gender              Gender?
+  /// The language of SMS receipts and the USSD menu.
+  preferredLanguage   Language @default(sw) @map("preferred_language")
   createdById         String   @map("created_by") @db.Uuid
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -233,6 +293,7 @@ model Farmer {
   consents    Consent[]
   plots       Plot[]
   deliveries  Delivery[]
+  smsMessages SmsMessage[]
 
   @@unique([cooperativeId, memberNumber])
   @@index([phoneHmac])
@@ -317,12 +378,16 @@ model Delivery {
   collectionPoint  String           @map("collection_point")
   clerkId          String           @map("clerk_id") @db.Uuid
   receiptSmsStatus ReceiptSmsStatus @default(not_sent) @map("receipt_sms_status")
+  /// Short code printed on the SMS receipt, which the farmer can quote over USSD.
+  receiptCode      String           @unique @map("receipt_code")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Restrict)
-  plot   Plot   @relation(fields: [plotId], references: [id], onDelete: Restrict)
-  clerk  User   @relation(fields: [clerkId], references: [id], onDelete: Restrict)
+  farmer      Farmer       @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  plot        Plot         @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  clerk       User         @relation(fields: [clerkId], references: [id], onDelete: Restrict)
+  lotInput    LotInput?
+  smsMessages SmsMessage[]
 
   @@index([farmerId])
   @@index([plotId])
@@ -425,4 +490,162 @@ model IdempotencyKey {
   @@id([userId, key])
   @@index([createdAt])
   @@map("idempotency_key")
+}
+
+/// A quantity of one crop in one form, held by one organisation at a time. A lot is built from
+/// deliveries or other lots of the same form, or made by a transformation.
+model Lot {
+  id                   String      @id @db.Uuid
+  /// Short, human-readable and unique, for labels and QR codes.
+  code                 String      @unique
+  /// The organisation that created the lot.
+  organisationId       String      @map("organisation_id") @db.Uuid
+  /// The organisation that has the lot now. It changes when a dispatch is received.
+  holderOrganisationId String      @map("holder_organisation_id") @db.Uuid
+  crop                 Crop
+  productForm          ProductForm @map("product_form")
+  status               LotStatus   @default(open)
+  closedAt             DateTime?   @map("closed_at") @db.Timestamptz(3)
+  createdById          String      @map("created_by") @db.Uuid
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation          Organisation           @relation("LotOwner", fields: [organisationId], references: [id], onDelete: Restrict)
+  holder                Organisation           @relation("LotHolder", fields: [holderOrganisationId], references: [id], onDelete: Restrict)
+  createdBy             User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  inputs                LotInput[]             @relation("LotInputs")
+  usedIn                LotInput[]             @relation("LotUsedIn")
+  transformationInputs  TransformationInput[]
+  transformationOutputs TransformationOutput[]
+  dispatches            Dispatch[]
+
+  @@index([holderOrganisationId, status])
+  @@map("lot")
+}
+
+/// What a lot was built from: one delivery, or part of another lot. Exactly one source is set
+/// (CHECK constraint). A delivery can only go into one lot.
+model LotInput {
+  id               String   @id @db.Uuid
+  lotId            String   @map("lot_id") @db.Uuid
+  sourceDeliveryId String?  @unique @map("source_delivery_id") @db.Uuid
+  sourceLotId      String?  @map("source_lot_id") @db.Uuid
+  weightKg         Decimal  @map("weight_kg") @db.Decimal(12, 3)
+  createdById      String   @map("created_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lot            Lot       @relation("LotInputs", fields: [lotId], references: [id], onDelete: Restrict)
+  sourceDelivery Delivery? @relation(fields: [sourceDeliveryId], references: [id], onDelete: Restrict)
+  sourceLot      Lot?      @relation("LotUsedIn", fields: [sourceLotId], references: [id], onDelete: Restrict)
+  createdBy      User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([lotId])
+  @@index([sourceLotId])
+  @@map("lot_input")
+}
+
+/// Processing that turns input lots into new output lots, such as milling or cracking.
+model Transformation {
+  id             String   @id @db.Uuid
+  organisationId String   @map("organisation_id") @db.Uuid
+  crop           Crop
+  process        Process
+  performedAt    DateTime @map("performed_at") @db.Timestamptz(3)
+  createdById    String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation Organisation           @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  createdBy    User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  inputs       TransformationInput[]
+  outputs      TransformationOutput[]
+
+  @@map("transformation")
+}
+
+model TransformationInput {
+  id               String   @id @db.Uuid
+  transformationId String   @map("transformation_id") @db.Uuid
+  lotId            String   @map("lot_id") @db.Uuid
+  weightKg         Decimal  @map("weight_kg") @db.Decimal(12, 3)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  transformation Transformation @relation(fields: [transformationId], references: [id], onDelete: Restrict)
+  lot            Lot            @relation(fields: [lotId], references: [id], onDelete: Restrict)
+
+  @@index([lotId])
+  @@index([transformationId])
+  @@map("transformation_input")
+}
+
+/// Each output lot is made by exactly one transformation.
+model TransformationOutput {
+  id               String   @id @db.Uuid
+  transformationId String   @map("transformation_id") @db.Uuid
+  lotId            String   @unique @map("lot_id") @db.Uuid
+  weightKg         Decimal  @map("weight_kg") @db.Decimal(12, 3)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  transformation Transformation @relation(fields: [transformationId], references: [id], onDelete: Restrict)
+  lot            Lot            @relation(fields: [lotId], references: [id], onDelete: Restrict)
+
+  @@index([transformationId])
+  @@map("transformation_output")
+}
+
+/// A lot sent to another organisation. Receiving it moves the lot to that organisation.
+model Dispatch {
+  id                 String    @id @db.Uuid
+  lotId              String    @map("lot_id") @db.Uuid
+  fromOrganisationId String    @map("from_organisation_id") @db.Uuid
+  toOrganisationId   String    @map("to_organisation_id") @db.Uuid
+  dispatchedWeightKg Decimal   @map("dispatched_weight_kg") @db.Decimal(12, 3)
+  dispatchedAt       DateTime  @map("dispatched_at") @db.Timestamptz(3)
+  sentById           String    @map("sent_by") @db.Uuid
+  receivedAt         DateTime? @map("received_at") @db.Timestamptz(3)
+  receivedWeightKg   Decimal?  @map("received_weight_kg") @db.Decimal(12, 3)
+  receivedById       String?   @map("received_by") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lot              Lot          @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  fromOrganisation Organisation @relation("DispatchFrom", fields: [fromOrganisationId], references: [id], onDelete: Restrict)
+  toOrganisation   Organisation @relation("DispatchTo", fields: [toOrganisationId], references: [id], onDelete: Restrict)
+  sentBy           User         @relation("DispatchSentBy", fields: [sentById], references: [id], onDelete: Restrict)
+  receivedBy       User?        @relation("DispatchReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+
+  @@index([lotId])
+  @@index([toOrganisationId])
+  @@map("dispatch")
+}
+
+/// An SMS waiting to be sent, or already sent. The phone number isn't stored here: the worker
+/// decrypts it from the farmer just before sending.
+model SmsMessage {
+  id                String    @id @db.Uuid
+  farmerId          String    @map("farmer_id") @db.Uuid
+  deliveryId        String?   @map("delivery_id") @db.Uuid
+  purpose           String
+  language          Language
+  body              String
+  status            SmsStatus @default(queued)
+  attempts          Int       @default(0)
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  providerMessageId String?   @unique @map("provider_message_id")
+  /// The latest status from Africa's Talking, such as Success or AbsentSubscriber.
+  providerStatus    String?   @map("provider_status")
+  failureReason     String?   @map("failure_reason")
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  farmer   Farmer    @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  delivery Delivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([farmerId])
+  @@map("sms_message")
 }

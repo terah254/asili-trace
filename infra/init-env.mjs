@@ -8,7 +8,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import process from 'node:process';
 
-const GENERATED_KEYS = ['APP_ENCRYPTION_KEY', 'APP_HMAC_SECRET', 'JWT_SECRET'];
+const GENERATED_KEYS = [
+  'APP_ENCRYPTION_KEY',
+  'APP_HMAC_SECRET',
+  'JWT_SECRET',
+  'AT_CALLBACK_SECRET',
+];
 
 const directory = resolve(process.argv[2] ?? '.');
 const examplePath = resolve(directory, '.env.example');

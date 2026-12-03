@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 const isSet = (value: string) => value.trim() !== '';
 
+/** Docker Compose passes unset variables as empty strings. Treat those as not set. */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
 /**
  * 32 random bytes, base64-encoded. Zod normally still runs later object checks after a format
  * error. `abort` stops that, because those checks need the decoded bytes.
@@ -84,6 +88,22 @@ const configSchema = z
     RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
     /** A lower limit for each sign-in route. */
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
+
+    /** "sandbox" uses Africa's Talking's sandbox, where nothing reaches real phones. */
+    AT_USERNAME: z.string().min(1).default('sandbox'),
+    /** SMS receipts are queued but not sent until this is set. */
+    AT_API_KEY: optional(z.string().min(1)),
+    /** A registered sender ID or short code. Africa's Talking's default is used if empty. */
+    AT_SENDER_ID: optional(z.string().min(1).max(11)),
+    /** The USSD code farmers dial, such as *384*123#. SMS receipts need it. */
+    AT_USSD_CODE: optional(z.string().regex(/^\*[0-9*]+#$/)),
+    /**
+     * Part of the callback addresses given to Africa's Talking, which doesn't sign its callbacks.
+     * Without it, the callback endpoints are turned off.
+     */
+    AT_CALLBACK_SECRET: optional(secretKey),
+    /** How often the SMS worker checks for messages to send. */
+    SMS_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(15),
   })
   .superRefine((config, context) => {
     // Reusing a key for two purposes means that one leak breaks both.
@@ -91,6 +111,9 @@ const configSchema = z
       ['APP_ENCRYPTION_KEY', config.APP_ENCRYPTION_KEY],
       ['APP_HMAC_SECRET', config.APP_HMAC_SECRET],
       ['JWT_SECRET', config.JWT_SECRET],
+      ...(config.AT_CALLBACK_SECRET
+        ? [['AT_CALLBACK_SECRET', config.AT_CALLBACK_SECRET] as [string, Buffer]]
+        : []),
       ...config.APP_ENCRYPTION_OLD_KEYS.map(([, key]): [string, Buffer] => [
         'APP_ENCRYPTION_OLD_KEYS',
         key,

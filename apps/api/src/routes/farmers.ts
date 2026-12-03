@@ -15,7 +15,7 @@ import { lockForCheck, type Tx } from '../db.js';
 import { notFound } from '../errors.js';
 import { raiseFlags, type FlagInput } from '../flags.js';
 import { runOnce } from '../idempotency.js';
-import type { Farmer, Gender } from '../generated/prisma/client.js';
+import type { Farmer, Gender, Language } from '../generated/prisma/client.js';
 import type { Privacy } from '../privacy.js';
 import { COOP_READERS, COOP_STAFF, idParam, pageQuery } from './common.js';
 
@@ -26,6 +26,8 @@ interface FarmerDetails {
   phone: string | null;
   nationalId: string | null;
   gender: Gender | null;
+  /** Not personal enough to encrypt, but left out of events like gender. */
+  preferredLanguage: Language;
 }
 
 /** Limits a query to the user's own cooperative. Admins can read all of them. */
@@ -53,6 +55,7 @@ function encryptDetails(privacy: Privacy, id: string, details: FarmerDetails) {
     phoneHmac: phone === null ? null : privacy.hmac(phone),
     nationalIdHmac: nationalId === null ? null : privacy.hmac(nationalId),
     gender: details.gender,
+    preferredLanguage: details.preferredLanguage,
   };
 }
 
@@ -68,6 +71,7 @@ function decryptDetails(privacy: Privacy, farmer: Farmer): FarmerDetails {
         ? null
         : privacy.decrypt(nationalIdEncrypted, fieldContext(id, 'national_id')),
     gender: farmer.gender,
+    preferredLanguage: farmer.preferredLanguage,
   };
 }
 
@@ -91,6 +95,7 @@ function auditState(privacy: Privacy, details: FarmerDetails): Record<string, Js
   return {
     ...eventData(privacy, details),
     genderHmac: gender === null ? null : privacy.hmac(gender),
+    preferredLanguage: details.preferredLanguage,
   };
 }
 
@@ -174,6 +179,7 @@ export function registerFarmerRoutes(app: FastifyInstance, { db, privacy }: AppC
       phone: body.phone ?? null,
       nationalId: body.nationalId ?? null,
       gender: body.gender ?? null,
+      preferredLanguage: body.preferredLanguage ?? 'sw',
     };
 
     const response = await db.$transaction(async (tx) => {
@@ -254,6 +260,7 @@ export function registerFarmerRoutes(app: FastifyInstance, { db, privacy }: AppC
         phone: body.phone === undefined ? before.phone : body.phone,
         nationalId: body.nationalId === undefined ? before.nationalId : body.nationalId,
         gender: body.gender === undefined ? before.gender : body.gender,
+        preferredLanguage: body.preferredLanguage ?? before.preferredLanguage,
       };
       const fields = Object.keys(after) as (keyof FarmerDetails)[];
       const changed = fields.filter((field) => before[field] !== after[field]);

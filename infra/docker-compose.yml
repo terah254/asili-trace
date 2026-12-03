@@ -57,6 +57,13 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
       AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
+      # Africa's Talking. Without these, no SMS is sent and the USSD callbacks don't exist.
+      AT_USERNAME: ${AT_USERNAME:-sandbox}
+      AT_API_KEY: ${AT_API_KEY:-}
+      AT_SENDER_ID: ${AT_SENDER_ID:-}
+      AT_USSD_CODE: ${AT_USSD_CODE:-}
+      AT_CALLBACK_SECRET: ${AT_CALLBACK_SECRET:-}
+      SMS_WORKER_INTERVAL_SECONDS: ${SMS_WORKER_INTERVAL_SECONDS:-15}
     depends_on:
       db:
         condition: service_healthy

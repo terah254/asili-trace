@@ -20,6 +20,8 @@ apps/api/src/generated/
 coverage/
 playwright-report/
 test-results/
+# Downloaded test inputs, such as the GS1 EPCIS schema (not ours to redistribute)
+apps/api/test/.cache/
 
 # Python
 .venv/
