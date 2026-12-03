@@ -1,20 +1,20 @@
 # Architecture
 
-This page separates what exists today (Milestone 2) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
+This page separates what exists today (Milestone 3) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
 
 ## What exists today
 
 Docker Compose runs four services. A fifth, `migrate`, applies database migrations and then exits. The API only starts if the migrations succeed.
 
-| Service   | Technology              | What it does now                                                                     | Port on your computer |
-| --------- | ----------------------- | ------------------------------------------------------------------------------------ | --------------------- |
-| `api`     | Node.js 24, Fastify     | Sign-in, organisations, users, devices, farmers, consent, plots and basic deliveries | 4000                  |
-| `migrate` | Prisma 7                | Applies database migrations, then exits                                              | None                  |
-| `web`     | Next.js App Router      | Static home page                                                                     | 3000                  |
-| `ml`      | Python 3.12, FastAPI    | `GET /health`                                                                        | 8100                  |
-| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps                 | 5440                  |
+| Service   | Technology              | What it does now                                                     | Port on your computer |
+| --------- | ----------------------- | -------------------------------------------------------------------- | --------------------- |
+| `api`     | Node.js 24, Fastify     | The REST API, the SMS sender and the callbacks from Africa's Talking | 4000                  |
+| `migrate` | Prisma 7                | Applies database migrations, then exits                              | None                  |
+| `web`     | Next.js App Router      | Static home page                                                     | 3000                  |
+| `ml`      | Python 3.12, FastAPI    | `GET /health`                                                        | 8100                  |
+| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps | 5440                  |
 
-Only the API and `migrate` use the database. The web app and ML service don't call the API yet.
+Only the API and `migrate` use the database. The web app and ML service don't call the API yet. The API talks to one outside service, Africa's Talking, for SMS and USSD (see [SMS and USSD](#sms-and-ussd)).
 
 The **field app** (`apps/field`) is an Android app for clerks, built with Expo SDK 58. It isn't part of Docker Compose. It works offline, keeps an encrypted copy of what clerks need, and sends their work to the API when the phone has a connection. See [its README](../apps/field/README.md). The tables, event format and checks are described in [data-model.md](data-model.md), and personal data is described in [data-processing-register.md](data-processing-register.md).
 
@@ -58,10 +58,38 @@ Unexpected errors return a general message. Database errors are only logged by t
 | `POST /farmers/:id/plots`, `POST /deliveries`                                        | The cooperative's staff                          |
 | `GET /plots` (no exact locations), `GET /consent-texts`                              | The cooperative's staff and admins               |
 | `GET /me`                                                                            | Anyone signed in                                 |
+| `GET /lots`, `/lots/:id`, `/lots/:id/epcis`, `/dispatches`, `/flags`, `/config`      | Managers, processors, exporters and admins       |
+| `POST /lots`, `/lots/:id/inputs`, `/lots/:id/close`, `/lots/:id/dispatch`            | Managers, processors and exporters               |
+| `POST /transformations`, `/dispatches/:id/receive`                                   | Managers, processors and exporters               |
+| `POST /flags/:id/explain`, `/flags/:id/resolve`                                      | Managers, processors and exporters               |
+| `PUT /config/:key`                                                                   | Admins                                           |
+| `POST /webhooks/africastalking/:secret/ussd`, `.../sms-delivery`                     | Africa's Talking, with the secret in the address |
 
 "Staff" means clerks and managers. Managers can list all the users in their cooperative, but can only add or deactivate clerks. Most lists accept `limit` (up to 100) and `after` (the last ID on the previous page). A farmer's plots are returned in one list.
 
+Lots, flags and dispatches are limited to the user's organisation in the same way. A lot can be seen by the organisation that made it, the one holding it, and any organisation it was dispatched to. Only the holder can change it. "Managers" here means cooperative managers. Clerks only record deliveries. [data-model.md](data-model.md#lots-processing-and-dispatch) describes the rules for lots, and [epcis-mapping.md](epcis-mapping.md) describes the EPCIS export.
+
 `POST /farmers` saves the farmer and their consent together. The POST endpoints the field app uses accept an `Idempotency-Key` header and IDs chosen by the phone (see [data-model.md](data-model.md#records-from-the-field-app)). Every error looks like `{"error":{"code":"...","message":"..."}}`. Input errors also include `issues`.
+
+### SMS and USSD
+
+Both use [Africa's Talking](https://developers.africastalking.com/), starting with its sandbox. Without the settings below, the API still works, but sends no SMS and has no USSD menu.
+
+| Setting              | What it's for                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `AT_USERNAME`        | `sandbox` for the sandbox. Any other name uses the live service                                            |
+| `AT_API_KEY`         | Sending SMS. Without it, receipts wait in the queue                                                        |
+| `AT_SENDER_ID`       | Optional. The sender name, if Africa's Talking has approved one                                            |
+| `AT_USSD_CODE`       | The code farmers dial, such as `*384*123#`. It's in every receipt, so receipts are only queued if it's set |
+| `AT_CALLBACK_SECRET` | 32 random bytes in the callback addresses. Without it, the callback endpoints don't exist                  |
+
+- **Receipts:** saving a delivery also queues its receipt SMS in the `sms_message` table, in the same transaction, if the farmer has a phone number. The text is in the farmer's preferred language and fits one 160-character GSM-7 message.
+- **Sending:** a worker inside the API checks the queue every 15 seconds (`SMS_WORKER_INTERVAL_SECONDS`). It claims messages with `FOR UPDATE SKIP LOCKED`, so two API processes never send the same one. A message is tried at most 4 times, waiting 1, 2 and then 4 minutes. Messages stuck in sending for 5 minutes, for example after a crash, are tried again. The worker checks consent again just before sending.
+- **Withdrawing consent** cancels the farmer's queued messages.
+- **Callbacks:** Africa's Talking doesn't sign its callbacks, so each address contains `AT_CALLBACK_SECRET` (base64url). A wrong secret gets a 404 error, and logs replace the secret with `[secret]`. Delivery reports update each message's status. A failed delivery is tried again, within the same 4 attempts.
+- **USSD menu:** the farmer enters their member number. The API finds farmers whose phone number HMAC matches the caller, then compares the digits of the member number. The menu then offers their last 5 deliveries, the season total, the last payment (none until Milestone 7), reporting a wrong delivery by its receipt code, and viewing or withdrawing consent.
+
+The README explains [how to try both in the Africa's Talking simulator](../README.md#try-sms-and-ussd-in-the-africas-talking-simulator).
 
 ### Health, builds and tests
 
@@ -79,7 +107,6 @@ This is a local development and CI setup, not a production deployment. Rate limi
 
 | Milestone | Main additions                                                                    |
 | --------- | --------------------------------------------------------------------------------- |
-| M3        | Lots, processing, the remaining fraud rules, resolving flags, SMS, USSD and EPCIS |
 | M4        | Merkle batches anchored on Hedera testnet, and public verification in the browser |
 | M5        | Anomaly scoring and the macadamia quality module                                  |
 | M6        | Whisp compliance agent, EUDR GeoJSON and evidence pack                            |

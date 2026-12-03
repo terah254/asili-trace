@@ -2,6 +2,51 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 3 (3 December 2026)
+
+### Packages and tools
+
+1. **New packages:** `@fastify/formbody` 9.0.2 reads Africa's Talking's form-encoded callbacks. `ajv` 8.20.0 and `ajv-formats` 3.0.1 are only used by tests, to check EPCIS documents. None of them asked to run an install script.
+2. **No Africa's Talking SDK.** Sending an SMS is one documented form POST, so the API calls it with `fetch`. That avoids a dependency, and the tests check the request matches the documentation.
+3. **GS1's schema isn't copied into the repository.** GS1 hasn't given permission. The test downloads it, checks its SHA-256 hash, and keeps it in a folder Git ignores.
+
+### Lots and rules
+
+4. **Lots have an owner and a holder.** The organisation that made a lot stays its owner. Dispatching and receiving moves the holder. Organisations that made, held or received a lot can see it, but only the holder can change it.
+5. **A dispatch sends the whole lot.** Sending part of a lot means first moving that weight into a new lot. Only one dispatch of a lot can be waiting to be received.
+6. **Mass balance is checked in two places.** A transformation's outputs are checked against the ratio for its crop and process, as SPEC section 7.4 rule 1 describes. Lots are also checked when weight is taken from them. A breach flags the lots made from it, because the problem is in what they contain.
+7. **Processors and exporters can explain flags too.** The spec says "a manager writes an explanation", but processors and exporters don't have a manager role. Anyone who can change the lot can explain or resolve its flags. "Explained" means the record was right. "Resolved" means it was fixed. Both unblock the lot.
+8. **Explanations aren't in events.** They're free text, which can contain personal details. The flag keeps the text, and the event has its HMAC.
+9. **Too much received weight is refused, not flagged.** Rule 2 says it "cannot exceed", so it gets a 422 error. Receiving less is allowed: the lot then has less available.
+10. **Flags never block deliveries.** The farmer has already handed over the crop, and refusing to record it would hide it. Yield and closure-window flags are for staff to check.
+11. **The yield limit only counts polygon plots.** A point has no area. If a farmer only has points, their yield can't be checked. `TODO(confirm-with-partner)`: decide whether farmers need at least one walked plot.
+12. **Yield limits are per crop and county, with a default.** The spec says "region". Cooperatives already have a county, so counties are the regions for now. The season starts on a set date for each crop, as a placeholder.
+13. **Closure windows use the date in Kenya.** A delivery at 23:30 Kenyan time on the last day of a window is inside it, even though it's the next day in UTC. Admins enter each window with the notice it came from.
+14. **Maturity tests wait for Milestone 5**, which adds quality tests (rule 7).
+15. **Settings can be changed through the API.** `PUT /config/:key` is for admins only, checks the value with the rule's own schema, and records an event. Events can't hold decimals, so the value is stored as canonical JSON text. Settings have text keys, so their events use a UUIDv5 made from the key.
+
+### SMS and USSD
+
+16. **Receipt codes are 8 digits.** Farmers type them on a USSD keypad to report a wrong delivery, and keypads can't type letters. Existing deliveries got codes made from their IDs in the migration.
+17. **Receipts are queued in the database.** The SMS is saved in the same transaction as the delivery, so it can't be lost or sent for a delivery that wasn't saved. A worker sends it later. This keeps Africa's Talking out of the clerk's request.
+18. **A message is tried at most 4 times.** The waits are 1, 2 and 4 minutes. A message Africa's Talking accepted but couldn't deliver is tried again, within the same 4 attempts.
+19. **Receipts fit one SMS.** They're limited to the GSM-7 alphabet, so one message holds 160 characters. Other characters are replaced, for example curly quotes and Kikuyu letters with tildes. A long cooperative name is shortened, and the grade is limited to 12 characters. `TODO(confirm-with-partner)`: Africa's Talking may add opt-out text to some messages, which could make them longer.
+20. **Swahili is the default language.** Farmers who don't choose get Swahili receipts and menus. The Swahili text is a draft, marked `TODO(confirm-with-partner)` until a native speaker checks it.
+21. **The USSD menu asks for the member number in both languages first.** Until we know who the farmer is, we don't know their language.
+22. **Member numbers are matched by their digits.** USSD keypads can't type letters or slashes, so `KCS/0042` is entered as `0042`. If two farmers on one phone match, neither is shown.
+23. **Callback addresses contain a secret.** Africa's Talking's documentation doesn't describe any signature for its callbacks. Without the secret, the endpoints don't exist. Logs replace it with `[secret]`.
+24. **USSD replies are plain ASCII.** Africa's Talking advises against special characters in USSD menus.
+25. **Errors still give an answer.** If the menu fails, the reply is a polite `END` message. An error status would end the session without telling the farmer anything.
+
+### EPCIS
+
+26. **Identifiers are `urn:uuid:` values.** Partners don't have GS1 company prefixes yet, so there are no GTINs or GLNs. EPCIS allows any URI.
+27. **Each EPCIS event is one of our events.** Its `eventID` is the event's `urn:uuid`, so it can be matched to the event's hash and, from Milestone 4, its anchor. Events that don't move product, such as creating or closing a lot, are left out.
+
+### Tests
+
+28. **The USSD tests imitate the simulator.** They send the same form fields as Africa's Talking, including the growing `text` value. The spec's acceptance check says the USSD flow "works in the Africa's Talking simulator". That needs an account and a public address, so the README explains how to do it by hand.
+
 ## Milestone 2 (2 December 2026)
 
 ### Packages and tools

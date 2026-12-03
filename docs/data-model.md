@@ -1,6 +1,6 @@
 # Data model
 
-This page describes the database as of Milestone 1. The tables are defined in [schema.prisma](../apps/api/prisma/schema.prisma). Rules that Prisma can't describe are in the [SQL migrations](../apps/api/prisma/migrations).
+This page describes the database as of Milestone 3. The tables are defined in [schema.prisma](../apps/api/prisma/schema.prisma). Rules that Prisma can't describe are in the [SQL migrations](../apps/api/prisma/migrations).
 
 ## Conventions
 
@@ -12,35 +12,39 @@ This page describes the database as of Milestone 1. The tables are defined in [s
 
 ## Tables
 
-| Table             | What it holds                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `organisation`    | Cooperatives, processors, exporters and importers                                                                        |
-| `user`            | Staff accounts and roles. Clerks have a PIN hash. Everyone else has an email and password hash                           |
-| `device`          | A clerk's registered phone, with a hash of its secret                                                                    |
-| `session`         | One sign-in, with a fixed end date                                                                                       |
-| `refresh_token`   | Refresh token hashes, and when each one was used                                                                         |
-| `farmer`          | Encrypted name, phone and national ID. Phone and ID also have HMACs, for finding duplicates                              |
-| `consent_text`    | The exact wording of each consent version. Append-only                                                                   |
-| `consent`         | Each time a farmer gave consent, and any withdrawal                                                                      |
-| `plot`            | Location, area calculated by PostGIS, how it was captured, status and flags                                              |
-| `delivery`        | Only what's needed to enforce consent. Milestone 3 adds the rest                                                         |
-| `flag`            | Problems found by the checks. Milestone 1 only opens flags. Milestone 3 adds explaining and resolving them               |
-| `event`           | The payload and hash for each change. Append-only, except that Milestone 4 can set `anchor_batch_id` once                |
-| `audit_log`       | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it |
-| `config`          | Settings a partner must confirm. Every value is currently a placeholder                                                  |
-| `idempotency_key` | Keys the field app used to make retries safe, and the record each one created. Never the response itself                 |
+| Table             | What it holds                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `organisation`    | Cooperatives, processors, exporters and importers                                                                         |
+| `user`            | Staff accounts and roles. Clerks have a PIN hash. Everyone else has an email and password hash                            |
+| `device`          | A clerk's registered phone, with a hash of its secret                                                                     |
+| `session`         | One sign-in, with a fixed end date                                                                                        |
+| `refresh_token`   | Refresh token hashes, and when each one was used                                                                          |
+| `farmer`          | Encrypted name, phone and national ID. Phone and ID also have HMACs, for finding duplicates. Preferred language for SMS   |
+| `consent_text`    | The exact wording of each consent version. Append-only                                                                    |
+| `consent`         | Each time a farmer gave consent, and any withdrawal                                                                       |
+| `plot`            | Location, area calculated by PostGIS, how it was captured, status and flags                                               |
+| `delivery`        | A farmer's crop handed to a clerk, with an 8-digit receipt code and the status of its receipt SMS                         |
+| `lot`             | Product kept together, such as a day's coffee cherry. Made by one organisation and held by one at a time                  |
+| `lot_input`       | What went into a lot: a whole delivery, or a weight taken from another lot                                                |
+| `transformation`  | Processing, such as pulping or cracking, with its input and output lots (`transformation_input`, `transformation_output`) |
+| `dispatch`        | A lot sent to another organisation, and what arrived                                                                      |
+| `sms_message`     | SMS waiting to be sent or already sent, with Africa's Talking's message ID and status                                     |
+| `flag`            | Problems found by the checks. Staff with access to a lot can explain or resolve its flags                                 |
+| `event`           | The payload and hash for each change. Append-only, except that Milestone 4 can set `anchor_batch_id` once                 |
+| `audit_log`       | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it  |
+| `config`          | Settings a partner must confirm. Every value is currently a placeholder                                                   |
+| `idempotency_key` | Keys the field app used to make retries safe, and the record each one created. Never the response itself                  |
 
 Every event and audit entry that belongs to an organisation stores its ID. Admins don't have to belong to an organisation. If an admin doesn't, events about that admin's account don't either.
 
 The other tables in SPEC section 5 will be added by the milestone that first uses them:
 
-| Milestone | Tables                                           |
-| --------- | ------------------------------------------------ |
-| M3        | `lot`, `lot_input`, `transformation`, `dispatch` |
-| M4        | `anchor_batch`, `event_proof`                    |
-| M5        | `quality_test`                                   |
-| M6        | `compliance_check`                               |
-| M7        | `payment`                                        |
+| Milestone | Tables                        |
+| --------- | ----------------------------- |
+| M4        | `anchor_batch`, `event_proof` |
+| M5        | `quality_test`                |
+| M6        | `compliance_check`            |
+| M7        | `payment`                     |
 
 ## Records from the field app
 
@@ -66,7 +70,9 @@ The API checks these rules first and returns clear errors. The database is the b
 - **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text` and `event`. The only exception is adding an event to its anchoring batch, once.
 - **Accounts:** everyone except admins must belong to an organisation. Clerks have a PIN and no email or password. Everyone else has an email and password and no PIN. Emails are always lowercase.
 - **Plots:** the location must be valid and match how it was captured: a point with no area, or a polygon with an area. A plot with a mocked location must have the status `rejected`.
-- **Deliveries:** the weight must be more than zero.
+- **Deliveries:** the weight must be more than zero. Receipt codes are unique and exactly 8 digits.
+- **Lots:** each lot input has exactly one source, a delivery or another lot, and never the lot itself. A delivery can only go into one lot. Every weight is more than zero.
+- **Dispatches:** a lot can't be sent to the organisation that holds it, and only one dispatch of a lot can be waiting to be received. The received weight, time and person are recorded together or not at all.
 
 The triggers protect against bugs in the API, but not against a database administrator. The database owner can turn them off. Milestone 8 should give the API a separate database account with fewer permissions. Anchoring events from Milestone 4 will make later changes to them detectable.
 
@@ -155,21 +161,53 @@ Plot overlap checks run one at a time across the whole platform, and so do dupli
 
 Not included yet: protected areas, which are optional in the spec. No map layer has been chosen.
 
+## Lots, processing and dispatch
+
+Product moves through the supply chain like this:
+
+1. A cooperative manager creates an **open lot** for one crop and form, such as coffee cherry, and adds whole deliveries to it. A lot can also take a weight from another lot.
+2. The manager **closes** the lot. Nothing more can be added.
+3. The lot is **dispatched** to another organisation, such as a processor. All of what's left in it is sent.
+4. The processor **receives** it, with the weight that arrived. The processor now holds the lot.
+5. The processor records a **transformation**, such as pulping: some weight from one or more lots goes in, and new lots come out, such as parchment. The new lots belong to the processor. They start open, so they must be closed before they can be dispatched.
+6. The same steps continue to the exporter.
+
+A lot's **available weight** is its weight after it was last received (or the weight that went into it), minus what has been taken from it since. Lots are locked in ID order while their weight is checked, so two requests can't use the same weight.
+
+### Rules and flags
+
+| Rule                      | When it applies                                                                                                          | What happens                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Mass balance (processing) | A transformation's outputs weigh more than its inputs × the maximum ratio for the crop and process, plus the tolerance   | A high flag on every output lot                                               |
+| Mass balance (lots)       | More is taken from a lot than it has, plus the tolerance                                                                 | A high flag on the lot that received the extra weight                         |
+| Received weight           | More arrives than was dispatched, plus the received tolerance                                                            | Refused with a 422 error                                                      |
+| Yield ceiling             | A delivery takes the farmer's season total above their mapped plot area × the maximum yield for the cooperative's county | A high flag on the delivery. Point-only plots have no area, so aren't counted |
+| Closure window            | Macadamia delivered on a date (in Kenya) inside a closure window an admin entered                                        | A high flag on the delivery, naming the notice                                |
+| Farmer dispute            | A farmer reports a delivery as wrong by USSD                                                                             | A medium flag on the delivery, once per delivery                              |
+
+A lot with an open **high** flag can't be closed or dispatched. A manager, processor or exporter with access to the lot unblocks it by **explaining** the flag (it was correct) or **resolving** it (it was fixed). Either way, they must write why. The flag keeps the text, and the event only has its HMAC, because free text can contain personal details. Flags never block deliveries: the farmer has already handed over the crop.
+
 ## Settings
 
-Plot limits come from the `config` table. There are no fallback values in the code: if a setting is missing or invalid, plots can't be saved. Every value below is a **placeholder** marked `TODO(confirm-with-partner)` and `confirmed_by_partner = false`:
+The rules' limits come from the `config` table. There are no fallback values in the code: if a setting is missing or invalid, anything that needs it is refused. Every value below is a **placeholder** marked `TODO(confirm-with-partner)` and `confirmed_by_partner = false`:
 
-| Key                         | Placeholder |
-| --------------------------- | ----------- |
-| `plot.min_area_ha`          | 0.01        |
-| `plot.max_area_ha`          | 20          |
-| `plot.max_overlap_pct`      | 10          |
-| `gps.max_accuracy_m`        | 20          |
-| `gps.max_walking_speed_mps` | 3           |
+| Key                           | Placeholder                                                                                              |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `plot.min_area_ha`            | 0.01                                                                                                     |
+| `plot.max_area_ha`            | 20                                                                                                       |
+| `plot.max_overlap_pct`        | 10                                                                                                       |
+| `gps.max_accuracy_m`          | 20                                                                                                       |
+| `gps.max_walking_speed_mps`   | 3                                                                                                        |
+| `mass_balance.max_ratio`      | Coffee: pulping 0.6, drying 0.6, milling 0.85, sorting 1. Macadamia: drying 0.9, cracking 0.4, sorting 1 |
+| `mass_balance.tolerance`      | 0.02 (2%)                                                                                                |
+| `dispatch.received_tolerance` | 0.005 (0.5%)                                                                                             |
+| `yield.max_kg_per_ha`         | Coffee 8000, macadamia 5000, as `default`. Counties can have their own values                            |
+| `season.start`                | Coffee 1 October, macadamia 1 February (`MM-DD`)                                                         |
+| `macadamia.closure_windows`   | None. Each window has `from` and `to` dates and a `noticeReference`                                      |
 
-The consent text `draft-0-en` is also a placeholder. It can't be edited or deleted, and **must not be used with real farmers**. Approved English and Swahili text must be added as new versions.
+Admins change a setting with `PUT /config/:key`. The value is checked with the same schema the rules use, and each change is saved as a `config.changed` event and audit entry. Set `confirmedByPartner` to `true` only when the partner has confirmed the value.
 
-There's no endpoint for changing settings or consent text yet. For now, add new values with a migration so there's a record of the change. Admin screens should also save an event and audit entry.
+The consent text `draft-0-en` is also a placeholder. It can't be edited or deleted, and **must not be used with real farmers**. Approved English and Swahili text must be added as new versions with a migration. There's no endpoint for consent text.
 
 ## Changing the database
 
