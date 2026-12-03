@@ -17,6 +17,15 @@ export const eventTypes = [
   'plot.mapped',
   'delivery.recorded',
   'flag.raised',
+  'flag.explained',
+  'flag.resolved',
+  'lot.created',
+  'lot.inputs_added',
+  'lot.closed',
+  'transformation.recorded',
+  'dispatch.sent',
+  'dispatch.received',
+  'config.changed',
 ] as const;
 
 export type EventType = (typeof eventTypes)[number];

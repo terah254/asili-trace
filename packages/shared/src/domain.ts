@@ -14,10 +14,22 @@ export const crops = ['coffee', 'macadamia'] as const;
 export const consentChannels = ['in_person', 'ussd'] as const;
 export const captureMethods = ['point', 'walked_polygon', 'drawn_polygon'] as const;
 export const genders = ['female', 'male', 'other'] as const;
+export const languages = ['en', 'sw'] as const;
+export const productForms = ['cherry', 'parchment', 'green', 'nuts_in_shell', 'kernel'] as const;
+export const processes = ['pulping', 'drying', 'milling', 'cracking', 'sorting'] as const;
+
+/** The forms each crop can take. Deliveries arrive in the first form listed. */
+export const cropForms = {
+  coffee: ['cherry', 'parchment', 'green'],
+  macadamia: ['nuts_in_shell', 'kernel'],
+} as const satisfies Record<(typeof crops)[number], readonly (typeof productForms)[number][]>;
 
 export type OrganisationType = (typeof organisationTypes)[number];
 export type UserRole = (typeof userRoles)[number];
 export type Crop = (typeof crops)[number];
+export type Language = (typeof languages)[number];
+export type ProductForm = (typeof productForms)[number];
+export type Process = (typeof processes)[number];
 export type ConsentChannel = (typeof consentChannels)[number];
 export type CaptureMethod = (typeof captureMethods)[number];
 
@@ -151,6 +163,8 @@ export const registerFarmerSchema = z.strictObject({
   phone: kenyanPhone.optional(),
   nationalId: nationalId.optional(),
   gender: z.enum(genders).optional(),
+  /** For SMS receipts and the USSD menu. Swahili if not given. */
+  preferredLanguage: z.enum(languages).optional(),
   consent: giveConsentSchema,
 });
 
@@ -162,6 +176,7 @@ export const updateFarmerSchema = z
     phone: kenyanPhone.nullable().optional(),
     nationalId: nationalId.nullable().optional(),
     gender: z.enum(genders).nullable().optional(),
+    preferredLanguage: z.enum(languages).optional(),
   })
   .refine((body) => Object.keys(body).length > 0, 'Include at least one field to change');
 
@@ -282,3 +297,69 @@ export const createDeliverySchema = z.strictObject({
 
 export type CreatePlotInput = z.infer<typeof createPlotSchema>;
 export type CreateDeliveryInput = z.infer<typeof createDeliverySchema>;
+
+// --- Lots, processing and dispatch -------------------------------------------
+
+const weightKg = decimalString(9, 3);
+
+export const createLotSchema = z
+  .strictObject({
+    id: clientId,
+    crop: z.enum(crops),
+    productForm: z.enum(productForms),
+  })
+  .refine(({ crop, productForm }) => (cropForms[crop] as readonly string[]).includes(productForm), {
+    message: 'This crop does not come in this form',
+    path: ['productForm'],
+  });
+
+/** Whole deliveries, or part of another lot of the same crop and form. */
+export const addLotInputsSchema = z.strictObject({
+  inputs: z
+    .array(
+      z.union([
+        z.strictObject({ deliveryId: z.uuid() }),
+        z.strictObject({ lotId: z.uuid(), weightKg }),
+      ]),
+    )
+    .min(1)
+    .max(500),
+});
+
+/** Turns input lots into new output lots, which this request creates. */
+export const recordTransformationSchema = z.strictObject({
+  id: clientId,
+  process: z.enum(processes),
+  performedAt: timestamp,
+  inputs: z
+    .array(z.strictObject({ lotId: z.uuid(), weightKg }))
+    .min(1)
+    .max(50),
+  outputs: z
+    .array(z.strictObject({ id: clientId, productForm: z.enum(productForms), weightKg }))
+    .min(1)
+    .max(20),
+});
+
+export const dispatchLotSchema = z.strictObject({
+  toOrganisationId: z.uuid(),
+  dispatchedAt: timestamp,
+});
+
+export const receiveDispatchSchema = z.strictObject({
+  receivedWeightKg: z
+    .string()
+    .regex(
+      /^(0|[1-9]\d{0,8})(\.\d{1,3})?$/,
+      'Must be a decimal string with up to 3 decimal places',
+    ),
+  receivedAt: timestamp,
+});
+
+/** A manager's account of why a flagged record is acceptable, or what was done about it. */
+export const flagExplanationSchema = z.strictObject({ explanation: shortText(1000) });
+
+export const flagStatuses = ['open', 'explained', 'resolved'] as const;
+
+export type CreateLotInput = z.infer<typeof createLotSchema>;
+export type RecordTransformationInput = z.infer<typeof recordTransformationSchema>;
