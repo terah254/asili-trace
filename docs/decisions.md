@@ -44,6 +44,11 @@ Choices made where the spec was unclear, or where current tools and the spec did
 24. **Nothing in the tests uses a real network.** A fake Hedera and mirror node stand in. The anchoring job can be limited to some organisations, because test files share one database.
 25. **The browser tests play our API and the mirror node**, so they can show ✓, then ✗ for a payload with one byte changed, and ✗ for a message someone else paid for.
 26. **A Milestone 1 test moved.** It set random batch IDs on events, which the new foreign key refuses. It now anchors the event in a real batch.
+27. **The testnet check passed.** On 4 December 2026, a test stack with made-up data anchored on Hedera testnet with the owner's account:
+    - **Anchoring:** three topics were made (a cooperative's, a mill's and the platform's), and six batches were posted and confirmed through the mirror node, each on its first attempt.
+    - **✓:** the verify page showed ✓ for a delivery, after the browser read message 1 of topic `0.0.11734245` from `testnet.mirrornode.hedera.com` itself. A lot's history of 10 records across two topics, and its QR origin page, showed ✓ too.
+    - **✗:** when the API's answer in the browser had one byte of the delivery changed (weight `60.000` to `90.000`), the page showed ✗: the contents and batch checks failed, and the Hedera and publisher checks still passed.
+    - **Retries and the alert** were tested with a fake Hedera (`anchoring.test.ts`), because making a real network fail on purpose for 30 minutes wasn't worth it.
 
 ## Milestone 3 (3 December 2026)
 
