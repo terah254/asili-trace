@@ -73,7 +73,7 @@ Run `docker compose down` to stop everything. Your database is kept in a Docker 
 The tests send requests shaped like Africa's Talking's, so they don't need an account. To try the real sandbox, you need a free [Africa's Talking](https://account.africastalking.com/) account and a tunnel that gives your computer a public HTTPS address, such as [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) or [ngrok](https://ngrok.com/). The sandbox never sends real SMS. Menu names below may differ slightly in Africa's Talking's dashboard.
 
 1. **Get a sandbox API key.** In Africa's Talking, open the sandbox app, then generate an API key in its settings. Put it in `.env` as `AT_API_KEY`, and keep `AT_USERNAME=sandbox`. **Don't commit or share the key.**
-2. **Start a tunnel** to the API on port 4000, and note its HTTPS address, for example `https://example.trycloudflare.com`.
+2. **Start a tunnel** to the API on port 4000 (or your `API_HOST_PORT`), and note its HTTPS address, for example `https://example.trycloudflare.com`.
 3. **Work out the callback addresses.** `node infra/init-env.mjs` already created `AT_CALLBACK_SECRET`. This prints it in the form the addresses need:
 
    ```sh
@@ -82,14 +82,14 @@ The tests send requests shaped like Africa's Talking's, so they don't need an ac
 
    The addresses are `<tunnel address>/webhooks/africastalking/<printed value>/ussd` and `.../sms-delivery`. **Treat them like passwords**, because anyone who has them can send requests as Africa's Talking.
 
-4. **Create a USSD channel** in the sandbox, with the `/ussd` address as its callback. Put its code in `.env` as `AT_USSD_CODE`, for example `*384*123#`.
+4. **Create a USSD channel** in the sandbox, with the `/ussd` address as its callback. For the channel, choose any number that isn't taken, such as `4821`. The code to dial is then `*384*4821#`. Put it in `.env` as `AT_USSD_CODE`, in double quotes, for example `AT_USSD_CODE="*384*4821#"`. Without the quotes, `pnpm dev` reads the `#` as the start of a comment.
 5. **Add the delivery reports address**, ending in `/sms-delivery`, in the sandbox's SMS callback settings.
 6. **Restart the API** so it reads the new settings, for example with `docker compose up --build --detach api`.
-7. **Open the simulator** from the sandbox and enter a made-up Kenyan phone number, such as `+254711000001`.
-8. **Register a test farmer** with that phone number and a member number with digits, such as `TEST/001`, then record a delivery for them. Use made-up details only. Within about 15 seconds, the receipt SMS appears in the simulator.
-9. **Dial the USSD code** in the simulator. Enter the member number's digits (`001`), then try each menu option.
+7. **Open the simulator** at <https://developers.africastalking.com/simulator>. The older address on port 1517 no longer responds. Keep the Kenya flag, enter a made-up phone number such as `711000001`, and press Connect.
+8. **Register a test farmer** with that phone number and a member number with digits, such as `TEST/001`, then record a delivery for them. Use made-up details only. Within about 15 seconds, the API sends the receipt SMS, and it appears in the sandbox's SMS outbox as `Sent`. In our check on 4 December 2026, the sandbox accepted every receipt but didn't show any in the simulator, even when they were sent from a sandbox short code. So a missing SMS in the simulator doesn't necessarily mean your setup is wrong.
+9. **Dial the USSD code** in the simulator. Enter the member number's digits (`001`), then try each menu option. Option 4 asks for the receipt code, which is in the SMS and in the API's response to the delivery (`receiptCode`).
 
-If nothing happens, check the API's log. A callback with the wrong secret gets a 404 error. A farmer who isn't found gets "Member number not found".
+If a dial keeps loading and the API's log shows no request, reload the simulator page and connect again. Otherwise, check the API's log. A callback with the wrong secret gets a 404 error, and the log shows `[secret]` instead of the secret. A farmer who isn't found gets "Member number not found".
 
 ### Databases created before PostGIS 3.7
 

@@ -46,6 +46,10 @@ Choices made where the spec was unclear, or where current tools and the spec did
 ### Tests
 
 28. **The USSD tests imitate the simulator.** They send the same form fields as Africa's Talking, including the growing `text` value. The spec's acceptance check says the USSD flow "works in the Africa's Talking simulator". That needs an account and a public address, so the README explains how to do it by hand.
+29. **The simulator check passed for USSD, but SMS couldn't be shown.** On 4 December 2026, the owner dialled a sandbox channel in Africa's Talking's simulator, through a temporary tunnel to a test stack with made-up farmers.
+    - **USSD:** the prompt in both languages, the member number, and options 1, 2 and 4 all worked in Swahili. Option 4 raised a medium `farmer_dispute` flag. The logs showed `[secret]` instead of the callback secret.
+    - **SMS:** Africa's Talking accepted four receipts, and its outbox lists them as `Sent`. None appeared in the simulator, and no delivery report came back. We tried with and without `enqueue`, and from a sandbox short code. Our API did its part, and the spec's check is about USSD, so it counts as passed.
+    - Receipts still need checking on real phones with a live account before the pilot.
 
 ## Milestone 2 (2 December 2026)
 
