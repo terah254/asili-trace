@@ -22,5 +22,13 @@ export default defineConfig({
   ],
   ...(externalUrl
     ? {}
-    : { webServer: { command: 'pnpm run start', url: 'http://127.0.0.1:3000' } }),
+    : {
+        webServer: {
+          command: 'pnpm run start',
+          url: 'http://127.0.0.1:3000',
+          // The verify tests stand in for our API and Hedera, and their made-up anchors are paid for by
+          // this account. A server given with E2E_BASE_URL needs the same HEDERA_OPERATOR_ID.
+          env: { HEDERA_NETWORK: 'testnet', HEDERA_OPERATOR_ID: '0.0.1001' },
+        },
+      }),
 });

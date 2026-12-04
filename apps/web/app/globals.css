@@ -1,0 +1,109 @@
+/* Plain styles for the public pages. Results always have a symbol and words as well as a colour. */
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #1c1c1c;
+  background: #fafaf7;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin-top: 2rem;
+}
+
+.lead {
+  font-size: 1.1rem;
+}
+
+.verdict {
+  border: 2px solid;
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+
+.verdict p {
+  margin: 0.25rem 0;
+}
+
+.verdict-title {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.verdict-pass {
+  border-color: #1b7a3a;
+  background: #e8f5ec;
+}
+
+.verdict-fail {
+  border-color: #b3261e;
+  background: #fbeaea;
+}
+
+.verdict-wait {
+  border-color: #8a6d1d;
+  background: #fbf5e3;
+}
+
+.checks,
+.history {
+  padding-left: 1.25rem;
+}
+
+.checks li,
+.history li {
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.checks .fail,
+.history-fail {
+  color: #b3261e;
+}
+
+.when,
+.state,
+.note {
+  color: #555;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.details dt {
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  overflow-x: auto;
+  background: #f0efe9;
+  padding: 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.85rem;
+}
+
+button {
+  margin-top: 1.5rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+}
