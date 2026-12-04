@@ -22,6 +22,10 @@ FROM base AS runtime
 RUN useradd --system --no-create-home app
 COPY --from=deps /srv/ml/.venv ./.venv
 COPY services/ml/app ./app
+# The default anomaly model, trained on the synthetic data. The same data always gives the same
+# model, so every build has the same model version. A retrained model can be mounted instead.
+RUN .venv/bin/python -m app.cli build-default --out /srv/ml/model
+ENV MODEL_DIR=/srv/ml/model
 USER app
 EXPOSE 8000
 CMD [".venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
