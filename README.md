@@ -2,7 +2,7 @@
 
 Asili Trace is an open-source platform that will prove where a lot of Kenyan coffee or macadamia came from, from farmer delivery to export. The full plan is in [SPEC.md](SPEC.md).
 
-**Status: Milestone 3 (lots, rules, SMS and USSD).** The API can register farmers with their consent, map and check plots, and record deliveries. The Android field app lets clerks do this offline and syncs each record exactly once. Cooperatives, processors and exporters can group deliveries into lots, record processing and send lots to each other, with weight checks and flags. Farmers get an SMS receipt for each delivery, and can check their records by USSD. Each lot's history can be exported as GS1 EPCIS 2.0. The API creates a hashed event for each change. There are no web dashboards or Hedera features yet.
+**Status: Milestone 4 (Hedera anchoring and public verification).** The API can register farmers with their consent, map and check plots, and record deliveries. The Android field app lets clerks do this offline and syncs each record exactly once. Cooperatives, processors and exporters can group deliveries into lots, record processing and send lots to each other, with weight checks and flags. Farmers get an SMS receipt for each delivery, and can check their records by USSD. Each lot's history can be exported as GS1 EPCIS 2.0. The API creates a hashed event for each change and anchors the hashes on Hedera testnet in Merkle batches. Anyone can check a record, or a lot's whole history, on the web app: the browser checks it against Hedera itself. Each lot also has a public origin page for its QR code. There are no web dashboards yet.
 
 **Don't use it with real farmers.** The consent text and every rule limit are placeholders, and the [data processing register](docs/data-processing-register.md) lists what still needs to be decided.
 
@@ -21,6 +21,7 @@ Asili Trace is an open-source platform that will prove where a lot of Kenyan cof
 - [Architecture](docs/architecture.md): services, sign-in and API endpoints
 - [Data model](docs/data-model.md): tables, encryption, events, hashing, plot checks, lots and rules
 - [EPCIS mapping](docs/epcis-mapping.md): how a lot's history becomes GS1 EPCIS 2.0 events
+- [Verification](docs/verification.md): what's anchored on Hedera, and how anyone can check a record
 - [Data processing register](docs/data-processing-register.md): personal data, and what to decide before using real data
 - [Decisions](docs/decisions.md): choices made, and why
 
@@ -48,13 +49,13 @@ You need Node.js 24 and Docker with Compose v2.20 or newer. Run these commands f
 
 3. Check the services:
 
-   | Service  | Address                        | Expected result                                         |
-   | -------- | ------------------------------ | ------------------------------------------------------- |
-   | API      | <http://localhost:4000/health> | `{"status":"ok","service":"api"}`                       |
-   | API      | <http://localhost:4000/ready>  | The same result, which also means the database is ready |
-   | ML       | <http://localhost:8100/health> | `{"status":"ok","service":"ml"}`                        |
-   | Web      | <http://localhost:3000>        | The Asili Trace home page                               |
-   | Database | `localhost:5440`               | PostgreSQL 16 with PostGIS                              |
+   | Service  | Address                        | Expected result                                                                                             |
+   | -------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+   | API      | <http://localhost:4000/health> | `{"status":"ok","service":"api"}`                                                                           |
+   | API      | <http://localhost:4000/ready>  | The same result, which also means the database is ready                                                     |
+   | ML       | <http://localhost:8100/health> | `{"status":"ok","service":"ml"}`                                                                            |
+   | Web      | <http://localhost:3000>        | The Asili Trace home page. `/verify/<event ID>`, `/verify/lot/<lot code>` and `/o/<lot code>` check records |
+   | Database | `localhost:5440`               | PostgreSQL 16 with PostGIS                                                                                  |
 
 4. Create the first admin. In another terminal, run this and enter a password of at least 12 characters:
 
@@ -90,6 +91,24 @@ The tests send requests shaped like Africa's Talking's, so they don't need an ac
 9. **Dial the USSD code** in the simulator. Enter the member number's digits (`001`), then try each menu option. Option 4 asks for the receipt code, which is in the SMS and in the API's response to the delivery (`receiptCode`).
 
 If a dial keeps loading and the API's log shows no request, reload the simulator page and connect again. Otherwise, check the API's log. A callback with the wrong secret gets a 404 error, and the log shows `[secret]` instead of the secret. A farmer who isn't found gets "Member number not found".
+
+### Try anchoring on Hedera testnet
+
+Without a Hedera account, everything else works, but nothing is anchored. To anchor on Hedera's testnet, which is free:
+
+1. **Get a testnet account** from [Hedera's developer portal](https://portal.hedera.com). New accounts come with test HBAR. Put the account ID in `.env` as `HEDERA_OPERATOR_ID`, such as `0.0.12345`, and the **DER-encoded private key** (it starts with `30`) as `HEDERA_OPERATOR_KEY`. Keep `HEDERA_NETWORK=testnet`. **Don't commit or share the key.**
+2. To see results sooner, set `ANCHOR_INTERVAL_SECONDS=30`. The default is 300.
+3. **Restart the API and web app**, for example with `docker compose up --build --detach api web`. The API's log says `anchoring events on Hedera`.
+4. **Record something**, such as a farmer. Events are batched once they're 30 seconds old. When the log says `confirmed an anchor batch on the mirror node`, the batch is on Hedera.
+5. **Check a record** at `http://localhost:3000/verify/<event ID>`. To find recent event IDs:
+
+   ```sh
+   docker compose exec db psql -U asili -d asili_trace -c "SELECT id, type FROM event ORDER BY created_at DESC LIMIT 5"
+   ```
+
+   For a lot, open `/verify/lot/<lot code>` or its origin page, `/o/<lot code>`.
+
+Each organisation gets its own topic the first time it has events, which costs a little test HBAR. If a batch can't be posted, the API tries again and logs an alert after 30 minutes ([architecture](docs/architecture.md#anchoring-on-hedera)). Hedera can reset its testnet, which deletes old topics, so testnet anchors are only for testing.
 
 ### Databases created before PostGIS 3.7
 

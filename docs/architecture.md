@@ -1,20 +1,20 @@
 # Architecture
 
-This page separates what exists today (Milestone 3) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
+This page separates what exists today (Milestone 4) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
 
 ## What exists today
 
 Docker Compose runs four services. A fifth, `migrate`, applies database migrations and then exits. The API only starts if the migrations succeed.
 
-| Service   | Technology              | What it does now                                                     | Port on your computer |
-| --------- | ----------------------- | -------------------------------------------------------------------- | --------------------- |
-| `api`     | Node.js 24, Fastify     | The REST API, the SMS sender and the callbacks from Africa's Talking | 4000                  |
-| `migrate` | Prisma 7                | Applies database migrations, then exits                              | None                  |
-| `web`     | Next.js App Router      | Static home page                                                     | 3000                  |
-| `ml`      | Python 3.12, FastAPI    | `GET /health`                                                        | 8100                  |
-| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps | 5440                  |
+| Service   | Technology              | What it does now                                                                      | Port on your computer |
+| --------- | ----------------------- | ------------------------------------------------------------------------------------- | --------------------- |
+| `api`     | Node.js 24, Fastify     | The REST API, the SMS and anchoring workers, and Africa's Talking's callbacks         | 4000                  |
+| `migrate` | Prisma 7                | Applies database migrations, then exits                                               | None                  |
+| `web`     | Next.js App Router      | Public pages that check records against Hedera in the browser, and the QR origin page | 3000                  |
+| `ml`      | Python 3.12, FastAPI    | `GET /health`                                                                         | 8100                  |
+| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps                  | 5440                  |
 
-Only the API and `migrate` use the database. The web app and ML service don't call the API yet. The API talks to one outside service, Africa's Talking, for SMS and USSD (see [SMS and USSD](#sms-and-ussd)).
+Only the API and `migrate` use the database. The web app reads public records from the API through its own server. The ML service doesn't call the API yet. The API talks to two outside services: Africa's Talking, for SMS and USSD (see [SMS and USSD](#sms-and-ussd)), and Hedera, where it anchors events (see [Anchoring on Hedera](#anchoring-on-hedera)). Visitors' browsers also read Hedera's public mirror node directly.
 
 The **field app** (`apps/field`) is an Android app for clerks, built with Expo SDK 58. It isn't part of Docker Compose. It works offline, keeps an encrypted copy of what clerks need, and sends their work to the API when the phone has a connection. See [its README](../apps/field/README.md). The tables, event format and checks are described in [data-model.md](data-model.md), and personal data is described in [data-processing-register.md](data-processing-register.md).
 
@@ -64,6 +64,8 @@ Unexpected errors return a general message. Database errors are only logged by t
 | `POST /flags/:id/explain`, `/flags/:id/resolve`                                      | Managers, processors and exporters               |
 | `PUT /config/:key`                                                                   | Admins                                           |
 | `POST /webhooks/africastalking/:secret/ussd`, `.../sms-delivery`                     | Africa's Talking, with the secret in the address |
+| `GET /verify/:id`, `/verify/lot/:lot`, `/origin/:lot`                                | Anyone, without signing in                       |
+| `GET /anchoring/status`                                                              | Managers, processors, exporters and admins       |
 
 "Staff" means clerks and managers. Managers can list all the users in their cooperative, but can only add or deactivate clerks. Most lists accept `limit` (up to 100) and `after` (the last ID on the previous page). A farmer's plots are returned in one list.
 
@@ -91,10 +93,33 @@ Both use [Africa's Talking](https://developers.africastalking.com/), starting wi
 
 The README explains [how to try both in the Africa's Talking simulator](../README.md#try-sms-and-ussd-in-the-africas-talking-simulator).
 
+### Anchoring on Hedera
+
+Every event's hash goes into a Merkle tree, and each tree's root is posted to Hedera's Consensus Service (SPEC section 7.2). Only roots and non-personal batch details go on the network. [verification.md](verification.md) explains the tree, the message and how anyone can check a record.
+
+| Setting                   | What it's for                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `HEDERA_NETWORK`          | `testnet` (the default) or `mainnet`. Switching creates new topics. Mainnet needs the owner's approval |
+| `HEDERA_OPERATOR_ID`      | The account that pays for topics and messages. The web pages also use it                               |
+| `HEDERA_OPERATOR_KEY`     | Its DER-encoded private key, which is also every topic's submit key. Nothing is anchored without both  |
+| `HEDERA_MIRROR_URL`       | Optional. A mirror node's REST API. Hedera's public one for the network by default                     |
+| `ANCHOR_INTERVAL_SECONDS` | How often new events are batched. 300 by default                                                       |
+
+- **Topics:** one per organisation and network, made the first time the organisation has events to anchor, and one for platform events such as adding an admin. Each topic's submit key is the operator's key, and it has no admin key, so nobody can delete it or change who may post. Making a topic is itself an event.
+- **Batches:** every `ANCHOR_INTERVAL_SECONDS`, the worker takes each owner's events that are at least 30 seconds old, oldest first, up to 2,000 per batch. In one transaction it saves the batch, links the events to it and saves each event's proof. `FOR UPDATE SKIP LOCKED` means two API processes never put an event in two batches.
+- **Posting:** the worker posts each batch's message with the Hiero SDK and waits for Hedera's receipt, which gives the message's sequence number. A failure is tried again after 30 seconds, then twice as long each time, up to 30 minutes.
+- **Confirming:** the worker reads the message back from the mirror node, checks that it's exactly ours and that our account paid for it, and saves its consensus time.
+- **Alerts:** a batch still not confirmed 30 minutes after it was made gets one `error` log entry with `alert: "anchor_batch_unconfirmed"`. Events not yet in a batch after 30 minutes are logged too. `GET /anchoring/status` lists them for the dashboard banner that Milestone 7 adds.
+- **Hedera calls** happen outside database transactions, because transactions are limited to 5 seconds.
+
+### Public verification
+
+The web app's `/verify/:id`, `/verify/lot/:lot` and `/o/:lot` pages need no account. The browser reads a record and its proof from our API, then checks them itself: it hashes the record, follows the proof to the root, and reads the root from Hedera's public mirror node, not from our API. It also checks that the message was paid for by `HEDERA_OPERATOR_ID`, which the web server reads from its own settings. So a dishonest or hacked API can't make a changed record pass. See [verification.md](verification.md).
+
 ### Health, builds and tests
 
 - **Health and readiness:** `/health` only means that a service can answer requests. The API's `/ready` also checks the database, PostGIS and a migrated table. It's kept separate so a database problem doesn't make the API look as if it has crashed.
-- **Shared code:** `packages/shared` holds the request schemas, RFC 8785 code and hashing. It's compiled before the API uses it. Tests use its source directly, so they don't need a build.
+- **Shared code:** `packages/shared` holds the request schemas, RFC 8785 code, hashing, Merkle trees and the verification checks, so the API and the browser use the same code. It's compiled before the API uses it. Tests use its source directly, so they don't need a build.
 - **Prisma client:** created from `schema.prisma` before builds, type checks and tests. It isn't committed. Prisma isn't used for locations or row locks, which use parameterised SQL.
 - **Configuration:** the API checks its environment variables when it starts. If any are invalid, it stops and names them without showing their values. It also refuses to use the same key for two purposes.
 - **Containers:** base images are pinned by digest. Every container, including the database, runs as a non-root user. The Node.js images don't include npm, Corepack or Yarn. All published ports are limited to localhost. [Decisions](decisions.md#docker-images-2-december-2026) lists the image scan results and the findings that remain.
@@ -105,13 +130,12 @@ This is a local development and CI setup, not a production deployment. Rate limi
 
 ## What's planned
 
-| Milestone | Main additions                                                                    |
-| --------- | --------------------------------------------------------------------------------- |
-| M4        | Merkle batches anchored on Hedera testnet, and public verification in the browser |
-| M5        | Anomaly scoring and the macadamia quality module                                  |
-| M6        | Whisp compliance agent, EUDR GeoJSON and evidence pack                            |
-| M7        | M-Pesa payment matching, dashboards and metrics                                   |
-| M8        | Security hardening, backups and pilot readiness                                   |
+| Milestone | Main additions                                         |
+| --------- | ------------------------------------------------------ |
+| M5        | Anomaly scoring and the macadamia quality module       |
+| M6        | Whisp compliance agent, EUDR GeoJSON and evidence pack |
+| M7        | M-Pesa payment matching, dashboards and metrics        |
+| M8        | Security hardening, backups and pilot readiness        |
 
 ## Rules for every milestone
 

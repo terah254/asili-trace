@@ -2,6 +2,49 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 4 (4 December 2026)
+
+### Packages and tools
+
+1. **`@hiero-ledger/sdk` 2.91.0.** The spec says the SDK is moving from `@hashgraph/sdk` to `@hiero-ledger/sdk`. The new name is current: `@hashgraph/sdk` hasn't had a release since 2.81.0 in March 2026. The classes are the same.
+2. **Three fixes for the SDK's dependencies**, in `pnpm-workspace.yaml`:
+   - `protobufjs` 7.6.6, which comes with `@grpc/grpc-js`, has an install script. It stays blocked: it only prints a warning about version numbers.
+   - The SDK's `ethers` 6.16.0 pins `ws` 8.17.1, which has two high advisories ([GHSA-96hv-2xvq-fx4p](https://github.com/advisories/GHSA-96hv-2xvq-fx4p), [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)) and a moderate one ([GHSA-58qx-3vcg-4xpx](https://github.com/advisories/GHSA-58qx-3vcg-4xpx)). It's moved to 8.23.1, the same major version.
+   - The SDK's crypto package lists `expo-crypto` as an optional peer, for React Native. pnpm linked the field app's copy, which would have put Expo and React Native into the API. The link is removed.
+3. **`crypto-js` 4.2.0 is deprecated.** The SDK depends on it, and it's no longer maintained. It has no known advisories. Replace it when the SDK drops it.
+
+### Anchoring
+
+4. **Topics have their own table.** The spec puts the topic ID on the organisation. `anchor_topic` has one topic per organisation and network instead, so switching to mainnet adds topics without losing the testnet ones, and it has room for platform events.
+5. **Platform events get a platform topic.** Events with no organisation, such as adding an admin or changing a setting, are anchored too.
+6. **Topics are made by the worker**, the first time an organisation has events to anchor, not in the request that adds the organisation. A Hedera call takes seconds and can fail, and it would make that request slow or fail. Making a topic is an event.
+7. **One key.** The operator's key pays for everything and is every topic's submit key. Topics have no admin key, so nobody, including us, can delete one or change who may post. If the key leaked, new topics would be needed. `TODO(confirm-with-partner)`: decide before mainnet whether a separate submit key, kept apart from the paying account's key, is worth it.
+8. **Events wait 30 seconds** before they're batched, because a transaction that's still running can commit an event with an earlier time. A batch holds up to 2,000 events.
+9. **A batch is tried until it's posted.** Its events can't move to another batch, because the database only lets an event's batch be set once. The delay starts at 30 seconds and doubles, up to 30 minutes.
+10. **The alert is a log entry and an endpoint.** There's no dashboard until Milestone 7, so a batch still not confirmed after 30 minutes gets one `error` log entry with `alert: "anchor_batch_unconfirmed"`, and `GET /anchoring/status` lists it. Milestone 7's banner will use that endpoint.
+11. **A batch can be posted twice**, if the API stops after Hedera accepts it but before the receipt is saved. Both messages have the same root, so verification still works. Only the stored sequence number is used.
+12. **Confirming checks the message itself.** The mirror node's message must be exactly what we posted, at the receipt's sequence number, paid for by our account. Otherwise the batch is posted again and an error is logged.
+13. **Errors are stored as codes**, such as `ReceiptStatusError:INSUFFICIENT_PAYER_BALANCE`, never as messages, in case one ever contains a secret.
+
+### Public verification
+
+14. **The verifier checks who paid for the message.** A dishonest API could point to its own topic, with its own root. Only our operator account pays for our messages, and the web server reads that account from its own settings, not from the API. Changing the operator account later would mean accepting the old one too, which isn't built.
+15. **The browser reads our API through the web server**, which only passes on `GET` requests for the public paths. It reads Hedera's mirror node directly, which allows any website (`Access-Control-Allow-Origin: *`).
+16. **The web server reads its settings when a page is requested**, not when it's built, so one Docker image works with any network or account.
+17. **A lot's public history** has its deliveries, the lots it came from (made, filled and closed), processing, dispatches and receipts. Flags aren't included: they're for staff to review, and publishing them wasn't asked for.
+18. **The origin page's steps** are processing, dispatch and receipt. Making a lot is bookkeeping, so it isn't a step. The page shows no weights.
+19. **Lots are found by their printed code or their ID.** Codes have 40 random bits, so guessing them isn't practical within the rate limits, and the pages show no personal data.
+20. **Public payloads include two free-text fields**, a delivery's `grade` and `collectionPoint`, and each delivery's time, weight and farmer and plot IDs. Milestone 1 said to check this before making events public. Personal fields are HMACs, but a clerk could type a name in those two fields, and someone local might link a delivery's time and weight to a person. `TODO(confirm-with-partner)`: confirm this is acceptable, or choose collection points from a fixed list.
+21. **Completeness can't be proved.** Each record in a lot's history is checked, but the list comes from our API, which could leave records out.
+22. **No QR images yet.** The page a QR code would open exists at `/o/<lot code>`. Printing labels is for a later milestone.
+23. **The public pages are in English.** Swahili can be added with the field app's translations.
+
+### Tests
+
+24. **Nothing in the tests uses a real network.** A fake Hedera and mirror node stand in. The anchoring job can be limited to some organisations, because test files share one database.
+25. **The browser tests play our API and the mirror node**, so they can show ✓, then ✗ for a payload with one byte changed, and ✗ for a message someone else paid for.
+26. **A Milestone 1 test moved.** It set random batch IDs on events, which the new foreign key refuses. It now anchors the event in a real batch.
+
 ## Milestone 3 (3 December 2026)
 
 ### Packages and tools

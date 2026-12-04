@@ -1,6 +1,6 @@
 # Data processing register
 
-This page lists the personal data the software handles as of Milestone 3, to support Kenya's Data Protection Act 2019. Update it whenever that changes.
+This page lists the personal data the software handles as of Milestone 4, to support Kenya's Data Protection Act 2019. Update it whenever that changes.
 
 > **Draft, not legal advice.** The software team wrote this from what the code does. Before using real data, each pilot partner needs to confirm or complete everything marked `TODO(confirm-with-partner)` with a data protection adviser. **Don't use the system with real farmers until then.**
 
@@ -18,19 +18,20 @@ This page lists the personal data the software handles as of Milestone 3, to sup
 
 The lawful basis hasn't been confirmed for any of these. Where an adviser needs to decide, the table gives a starting point only. The software requires farmer consent, but that alone doesn't decide the legal basis. It also doesn't decide what can be kept after consent is withdrawn.
 
-| #   | Activity                    | Whose data | Personal data                                                                                                                 | Purpose                                                           | Lawful basis: `TODO(confirm-with-partner)`           |
-| --- | --------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
-| 1   | Farmer register             | Farmers    | Name, member number, optional phone, national ID and gender                                                                   | Identify members, support traceability and find duplicates        | Consent is the starting point                        |
-| 2   | Consent records             | Farmers    | Text version, channel, times, and which staff member recorded it                                                              | Show what was agreed and respect withdrawals                      | Confirm, including for records kept after withdrawal |
-| 3   | Plot mapping                | Farmers    | Exact location, area, capture time, GPS accuracy, and which device and user                                                   | Show where the crop was grown and find incorrect or fake plots    | Consent is the starting point                        |
-| 4   | Deliveries                  | Farmers    | Crop, weight, grade, time, collection point, and which clerk                                                                  | Link the crop to its origin                                       | Consent is the starting point                        |
-| 5   | Flags                       | Farmers    | Rule, severity, a message without personal details, and staff's written explanation                                           | Help staff review possible errors and fraud                       | Confirm                                              |
-| 6   | Staff accounts and devices  | Staff      | Name, role, email, hashed password or PIN, phone label, sign-in times and lockouts                                            | Control access                                                    | Confirm, including how staff are told                |
-| 7   | Events and audit log        | Everyone   | Record and user IDs, device IDs, times, HMACs, hashes, and event details such as collection points                            | Show who changed what, and make tampering detectable later        | Confirm, including for records kept after withdrawal |
-| 8   | Field app on clerks' phones | Farmers    | Names, member numbers, consent status, plot areas and statuses, and the clerk's own unsent records, including exact locations | Let clerks work without a connection                              | Same as activities 1 to 4                            |
-| 9   | SMS receipts                | Farmers    | Phone number, preferred language, and the receipt: cooperative, date, crop, weight, grade and receipt code                    | Tell farmers what was recorded, so they can dispute it            | Confirm                                              |
-| 10  | USSD menu                   | Farmers    | Phone number, member number, and what the menu shows: deliveries, season totals, consent, and reported deliveries             | Let farmers check and dispute their records, and withdraw consent | Confirm                                              |
-| 11  | Lots and EPCIS export       | Farmers    | Delivery and plot IDs in lot histories, but no names, contact details or locations                                            | Trace a lot back to its deliveries                                | Confirm                                              |
+| #   | Activity                    | Whose data | Personal data                                                                                                                  | Purpose                                                           | Lawful basis: `TODO(confirm-with-partner)`           |
+| --- | --------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------- |
+| 1   | Farmer register             | Farmers    | Name, member number, optional phone, national ID and gender                                                                    | Identify members, support traceability and find duplicates        | Consent is the starting point                        |
+| 2   | Consent records             | Farmers    | Text version, channel, times, and which staff member recorded it                                                               | Show what was agreed and respect withdrawals                      | Confirm, including for records kept after withdrawal |
+| 3   | Plot mapping                | Farmers    | Exact location, area, capture time, GPS accuracy, and which device and user                                                    | Show where the crop was grown and find incorrect or fake plots    | Consent is the starting point                        |
+| 4   | Deliveries                  | Farmers    | Crop, weight, grade, time, collection point, and which clerk                                                                   | Link the crop to its origin                                       | Consent is the starting point                        |
+| 5   | Flags                       | Farmers    | Rule, severity, a message without personal details, and staff's written explanation                                            | Help staff review possible errors and fraud                       | Confirm                                              |
+| 6   | Staff accounts and devices  | Staff      | Name, role, email, hashed password or PIN, phone label, sign-in times and lockouts                                             | Control access                                                    | Confirm, including how staff are told                |
+| 7   | Events and audit log        | Everyone   | Record and user IDs, device IDs, times, HMACs, hashes, and event details such as collection points                             | Show who changed what, and make tampering detectable later        | Confirm, including for records kept after withdrawal |
+| 8   | Field app on clerks' phones | Farmers    | Names, member numbers, consent status, plot areas and statuses, and the clerk's own unsent records, including exact locations  | Let clerks work without a connection                              | Same as activities 1 to 4                            |
+| 9   | SMS receipts                | Farmers    | Phone number, preferred language, and the receipt: cooperative, date, crop, weight, grade and receipt code                     | Tell farmers what was recorded, so they can dispute it            | Confirm                                              |
+| 10  | USSD menu                   | Farmers    | Phone number, member number, and what the menu shows: deliveries, season totals, consent, and reported deliveries              | Let farmers check and dispute their records, and withdraw consent | Confirm                                              |
+| 11  | Lots and EPCIS export       | Farmers    | Delivery and plot IDs in lot histories, but no names, contact details or locations                                             | Trace a lot back to its deliveries                                | Confirm                                              |
+| 12  | Public verification         | Everyone   | Event payloads: HMACs instead of personal fields, record IDs, times, and details such as weights, grades and collection points | Let anyone check a record against Hedera, without an account      | Confirm                                              |
 
 National ID and gender are optional. **Before the pilot, decide whether each is needed at all.** If not, don't collect it. Location data could reveal where a family lives, so treat it as sensitive even if the law doesn't class it that way.
 
@@ -46,6 +47,15 @@ Both go through Africa's Talking, a company in Kenya, which is therefore a **pro
 - **Member numbers** are matched by their digits only, because USSD keypads can't type letters. If two farmers on one phone have the same digits, neither can use the menu. `TODO(confirm-with-partner)`: check that each cooperative's member numbers work this way.
 - **Withdrawing consent by USSD** is recorded with the channel `ussd`, without a staff member.
 - **Callbacks:** Africa's Talking doesn't sign its callbacks. Their addresses contain a secret, and logs hide it.
+
+## Public verification
+
+Since Milestone 4, anyone can check a record against Hedera without an account (SPEC section 7.3). The browser must hash a record's exact payload, so `GET /verify` and the public web pages return payloads in full ([verification.md](verification.md)).
+
+- **What they show:** payloads have HMACs instead of names, phone numbers, national IDs, member numbers, emails, exact locations and flag explanations. Gender isn't in them. They do show record IDs (such as a delivery's farmer and plot), times, and details such as weights, grades and collection points.
+- **Who can see them:** anyone with an event ID or a lot code. A lot's history shows every delivery in it, and the QR origin page shows the region, cooperatives, harvest dates and processing steps, but no delivery details.
+- **Risk:** `grade` and `collectionPoint` are free text, so a clerk could type a name there. Someone local might also link a delivery's time and weight to the farmer who brought it. `TODO(confirm-with-partner)`: decide whether this is acceptable, or use fixed lists for collection points.
+- **On Hedera:** only each batch's Merkle root, size, ID and time range. These can't be removed, but they can't be turned back into records.
 
 ## Data on clerks' phones
 
@@ -64,18 +74,19 @@ The field app keeps a copy of its cooperative's farmer list on each clerk's phon
 
 ## Who can see the data
 
-| Data                                                 | Who can see it through the API                                                                                                        |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Farmers, consent, plots, exact locations, deliveries | Clerks and managers in that cooperative, and all admins                                                                               |
-| Staff accounts and registered phones                 | Managers in that organisation, and all admins                                                                                         |
-| Lots, flags and EPCIS histories                      | Organisations that made, held or received the lot, and all admins. They contain record IDs but no names, contact details or locations |
-| A farmer's own deliveries and consent                | The farmer, by USSD, from a phone registered to them                                                                                  |
-| Events, audit log and consent text                   | Nobody. There are no endpoints for these yet                                                                                          |
+| Data                                                 | Who can see it through the API                                                                                                         |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Farmers, consent, plots, exact locations, deliveries | Clerks and managers in that cooperative, and all admins                                                                                |
+| Staff accounts and registered phones                 | Managers in that organisation, and all admins                                                                                          |
+| Lots, flags and EPCIS histories                      | Organisations that made, held or received the lot, and all admins. They contain record IDs but no names, contact details or locations  |
+| A farmer's own deliveries and consent                | The farmer, by USSD, from a phone registered to them                                                                                   |
+| Event payloads, with their proofs                    | Anyone with an event ID or a lot code, through `GET /verify` and the public web pages. See [Public verification](#public-verification) |
+| Audit log and consent text                           | Nobody. There are no endpoints for these yet                                                                                           |
 
 - **Other roles:** processors and exporters only see lots, not farmers. Auditors and importers can't see anything yet.
 - **Other cooperatives:** the API returns the same "not found" error for another cooperative's record as for one that doesn't exist. A duplicate or overlap flag may come from a record in another cooperative. It doesn't name the record or cooperative, but it does show that a match exists somewhere. Partners must agree to this before the pilot.
 - **Database access:** anyone with direct access to the database can read everything that isn't encrypted or hashed, including exact locations.
-- **Other companies:** since Milestone 3, Africa's Talking receives phone numbers and message contents (see [SMS and USSD](#sms-and-ussd)). Nothing personal goes to any blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding M-Pesa, Whisp or Hedera.
+- **Other companies:** since Milestone 3, Africa's Talking receives phone numbers and message contents (see [SMS and USSD](#sms-and-ussd)). Since Milestone 4, Hedera receives Merkle roots and non-personal batch details, which stay public for good. Nothing personal goes to Hedera or any other blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding M-Pesa or Whisp.
 
 ## Security measures
 
@@ -95,7 +106,7 @@ Before the pilot, add encrypted connections (HTTPS and database TLS), encrypted 
 | Withdraw consent   | Staff record it when a farmer asks, or the farmer does it by USSD. New plots and deliveries are refused straight away, and unsent SMS are cancelled. Existing records are kept, and the withdrawal is recorded as an event | Confirm which records can be kept and for how long                                                       |
 | See their data     | Staff can look up a farmer's details, consent, flags, plots and deliveries using separate endpoints. Farmers can see their last 5 deliveries, season total and consent by USSD, and get an SMS for each delivery           | One copy to give the farmer, steps for confirming their identity, and a deadline for replying            |
 | Correct their data | Staff can correct a farmer's details, even after consent is withdrawn. Each change is added to the audit log. Plots and deliveries can't be corrected, but a farmer can flag a wrong delivery by USSD                      | Plot and delivery corrections that keep the original record                                              |
-| Delete their data  | Not available                                                                                                                                                                                                              | `TODO(confirm-with-partner)`: decide what must be deleted, what can be kept and how to keep events valid |
+| Delete their data  | Not available. Anchored Merkle roots can't be removed from Hedera, but they contain nothing personal                                                                                                                       | `TODO(confirm-with-partner)`: decide what must be deleted, what can be kept and how to keep events valid |
 | Copy or move data  | Not available                                                                                                                                                                                                              | Cooperative data export in CSV and GeoJSON (SPEC section 6)                                              |
 | Object or complain | Not available in the system                                                                                                                                                                                                | `TODO(confirm-with-partner)`: a process, including how to complain to the regulator                      |
 
@@ -115,3 +126,4 @@ Staff have similar rights. The system can deactivate staff accounts, but staff c
 - [ ] Write the steps for farmer and staff requests, complaints and data breaches.
 - [ ] Confirm every placeholder setting.
 - [ ] Sign a data processing agreement with Africa's Talking, and have a native speaker check the Swahili SMS and USSD text.
+- [ ] Confirm what public verification may show, including delivery times, weights, grades and collection points.

@@ -1,6 +1,6 @@
 # Data model
 
-This page describes the database as of Milestone 3. The tables are defined in [schema.prisma](../apps/api/prisma/schema.prisma). Rules that Prisma can't describe are in the [SQL migrations](../apps/api/prisma/migrations).
+This page describes the database as of Milestone 4. The tables are defined in [schema.prisma](../apps/api/prisma/schema.prisma). Rules that Prisma can't describe are in the [SQL migrations](../apps/api/prisma/migrations).
 
 ## Conventions
 
@@ -30,7 +30,10 @@ This page describes the database as of Milestone 3. The tables are defined in [s
 | `dispatch`        | A lot sent to another organisation, and what arrived                                                                      |
 | `sms_message`     | SMS waiting to be sent or already sent, with Africa's Talking's message ID and status                                     |
 | `flag`            | Problems found by the checks. Staff with access to a lot can explain or resolve its flags                                 |
-| `event`           | The payload and hash for each change. Append-only, except that Milestone 4 can set `anchor_batch_id` once                 |
+| `event`           | The payload and hash for each change. Append-only, except that it joins one anchoring batch, once                         |
+| `anchor_topic`    | One Hedera topic per organisation and network, and one for platform events. Never changes                                 |
+| `anchor_batch`    | A batch of events: its Merkle root, the message posted to Hedera, and Hedera's transaction, sequence number and time      |
+| `event_proof`     | Each anchored event's position in its batch's Merkle tree, and its proof. Append-only                                     |
 | `audit_log`       | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it  |
 | `config`          | Settings a partner must confirm. Every value is currently a placeholder                                                   |
 | `idempotency_key` | Keys the field app used to make retries safe, and the record each one created. Never the response itself                  |
@@ -39,12 +42,11 @@ Every event and audit entry that belongs to an organisation stores its ID. Admin
 
 The other tables in SPEC section 5 will be added by the milestone that first uses them:
 
-| Milestone | Tables                        |
-| --------- | ----------------------------- |
-| M4        | `anchor_batch`, `event_proof` |
-| M5        | `quality_test`                |
-| M6        | `compliance_check`            |
-| M7        | `payment`                     |
+| Milestone | Tables             |
+| --------- | ------------------ |
+| M5        | `quality_test`     |
+| M6        | `compliance_check` |
+| M7        | `payment`          |
 
 ## Records from the field app
 
@@ -67,14 +69,15 @@ Keys are never deleted yet. Milestone 8 should remove old ones.
 The API checks these rules first and returns clear errors. The database is the backstop.
 
 - **Consent:** triggers refuse a plot or delivery if the farmer has no active consent. They lock the consent record, so a withdrawal either waits for the new record or prevents it. A farmer can only have one active consent.
-- **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text` and `event`. The only exception is adding an event to its anchoring batch, once.
+- **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text`, `event`, `anchor_topic` and `event_proof`. The only exception is adding an event to its anchoring batch, once, and only a batch on its own organisation's topic.
+- **Anchor batches:** a batch's contents (root, size, times, message and topic) never change, and once it's confirmed nothing does. When the transaction that makes it commits, it must hold exactly its number of events, each with a proof.
 - **Accounts:** everyone except admins must belong to an organisation. Clerks have a PIN and no email or password. Everyone else has an email and password and no PIN. Emails are always lowercase.
 - **Plots:** the location must be valid and match how it was captured: a point with no area, or a polygon with an area. A plot with a mocked location must have the status `rejected`.
 - **Deliveries:** the weight must be more than zero. Receipt codes are unique and exactly 8 digits.
 - **Lots:** each lot input has exactly one source, a delivery or another lot, and never the lot itself. A delivery can only go into one lot. Every weight is more than zero.
 - **Dispatches:** a lot can't be sent to the organisation that holds it, and only one dispatch of a lot can be waiting to be received. The received weight, time and person are recorded together or not at all.
 
-The triggers protect against bugs in the API, but not against a database administrator. The database owner can turn them off. Milestone 8 should give the API a separate database account with fewer permissions. Anchoring events from Milestone 4 will make later changes to them detectable.
+The triggers protect against bugs in the API, but not against a database administrator. The database owner can turn them off. Milestone 8 should give the API a separate database account with fewer permissions. Since Milestone 4, anchoring makes later changes detectable: a changed event no longer matches the Merkle root on Hedera.
 
 ## Personal data
 
@@ -116,7 +119,7 @@ Each event hashes a payload like this:
 }
 ```
 
-This example only shows some of the `data` fields. The payload is checked, serialised with [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS) and encoded as UTF-8. `event_hash` is the SHA-256 of those bytes, in lowercase hex. The code is in [packages/shared](../packages/shared/src) and doesn't use any Node.js modules, so Milestone 4's browser verifier can use the same code.
+This example only shows some of the `data` fields. The payload is checked, serialised with [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS) and encoded as UTF-8. `event_hash` is the SHA-256 of those bytes, in lowercase hex. The code is in [packages/shared](../packages/shared/src) and doesn't use any Node.js modules, so the browser verifier uses the same code.
 
 Rules for event data:
 
@@ -126,9 +129,20 @@ Rules for event data:
 - **Gender** is left out, not turned into an HMAC. It has so few values that matching HMACs would group farmers by gender.
 - **Location HMACs** use the RFC 8785 form of the plot's GeoJSON, exactly as the API returns it.
 
-Record IDs are included, so one farmer's events can be linked to each other. Event data isn't public yet. Before Milestone 4 makes it public, check that the IDs, times, collection points and other free text don't identify anyone.
+Record IDs are included, so one farmer's events can be linked to each other.
+
+Since Milestone 4, event payloads are public through `GET /verify` ([verification.md](verification.md)), because the browser must hash the exact payload. They were checked before that: personal fields, flag explanations and device labels are HMACs or left out. What anyone can see for a lot's history is each contributing delivery's farmer and plot IDs, time, weight, grade and collection point. `grade` and `collectionPoint` are free text, meant for grades and place names. `TODO(confirm-with-partner)`: confirm that clerks never type people's names in them, and that the delivery details are acceptable to publish. See [decisions](decisions.md#milestone-4-4-december-2026).
 
 The tests use the sample object, sorting sample and expected bytes from the RFC, plus all the number samples in its Appendix B. They also check a hash calculated separately in Python, and recalculate hashes from data stored in the database.
+
+## Anchoring
+
+Events are anchored on Hedera in batches. [verification.md](verification.md) explains the Merkle tree, the message posted to Hedera and how a record is checked, and [architecture.md](architecture.md#anchoring-on-hedera) explains the worker.
+
+- **Topics:** `anchor_topic` has one topic per organisation and network, and one per network for platform events (`organisation_id` is empty). Partial unique indexes allow only one of each. The spec puts the topic ID on the organisation. A separate table keeps the testnet topics when mainnet ones are added, and has room for the platform topic.
+- **Batches:** each `anchor_batch` belongs to one topic. Its events are the owner's events saved at least 30 seconds earlier, oldest first, up to 2,000. Each event's `anchor_batch_id` points to it, and `event_proof` holds the event's leaf index and proof.
+- **Statuses:** `pending` (made), `submitted` (Hedera accepted it), `confirmed` (the mirror node has it, exactly as posted) and `failed` (the last attempt failed and it will be tried again). `attempts`, `next_attempt_at` and `last_error` drive the retries. `last_error` only holds an error's name and Hedera status, never its message. `alerted_at` records the 30-minute alert.
+- **Hedera's answer** is kept in full: `hedera_tx_id` and `sequence_number` from the receipt, and `consensus_timestamp` from the mirror node, as seconds and nanoseconds.
 
 ## Plot area and checks
 
