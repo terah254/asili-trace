@@ -65,11 +65,26 @@ export function parseMirrorTopicMessage(json: unknown): MirrorTopicMessage | nul
   };
 }
 
-/** Decodes base64 as strict UTF-8. Uses `atob`, which browsers and Node.js both have. */
+/**
+ * Browsers and Node.js both have these. They're typed here because the package's TypeScript settings
+ * leave out both platforms' own types, so shared code can't use anything only one of them has.
+ */
+const platform = globalThis as unknown as {
+  atob(data: string): string;
+  TextDecoder: new (
+    label: string,
+    options: { fatal: boolean },
+  ) => {
+    decode(bytes: Uint8Array): string;
+  };
+};
+
+/** Decodes base64 as strict UTF-8. */
 function decodeBase64Utf8(base64: string): string | null {
   try {
-    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const binary = platform.atob(base64);
+    const bytes = Uint8Array.from(binary, (char: string) => char.charCodeAt(0));
+    return new platform.TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     return null;
   }

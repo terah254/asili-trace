@@ -1,3 +1,4 @@
+import { utf8ToBytes } from '@noble/hashes/utils.js';
 import { z } from 'zod';
 
 // The message posted to a Hedera topic for each batch (SPEC section 7.2). It holds the batch's
@@ -34,7 +35,7 @@ const anchorMessageSchema = z.strictObject({
 export function formatAnchorMessage(message: AnchorMessage): string {
   const { v, batch, root, n, from, to } = anchorMessageSchema.parse(message);
   const text = JSON.stringify({ v, batch, root, n, from, to });
-  if (new TextEncoder().encode(text).length > MAX_ANCHOR_MESSAGE_BYTES) {
+  if (utf8ToBytes(text).length > MAX_ANCHOR_MESSAGE_BYTES) {
     throw new RangeError('The anchor message is too long');
   }
   return text;
