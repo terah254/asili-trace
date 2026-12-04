@@ -64,6 +64,12 @@ services:
       AT_USSD_CODE: ${AT_USSD_CODE:-}
       AT_CALLBACK_SECRET: ${AT_CALLBACK_SECRET:-}
       SMS_WORKER_INTERVAL_SECONDS: ${SMS_WORKER_INTERVAL_SECONDS:-15}
+      # Hedera. Without the operator account and key, events are not anchored.
+      HEDERA_NETWORK: ${HEDERA_NETWORK:-testnet}
+      HEDERA_OPERATOR_ID: ${HEDERA_OPERATOR_ID:-}
+      HEDERA_OPERATOR_KEY: ${HEDERA_OPERATOR_KEY:-}
+      HEDERA_MIRROR_URL: ${HEDERA_MIRROR_URL:-}
+      ANCHOR_INTERVAL_SECONDS: ${ANCHOR_INTERVAL_SECONDS:-300}
     depends_on:
       db:
         condition: service_healthy
@@ -86,6 +92,14 @@ services:
     build:
       context: .
       dockerfile: infra/docker/web.Dockerfile
+    environment:
+      # The browser's requests for public records go through the web server to the API.
+      API_URL: http://api:4000
+      # The verify pages check records against Hedera in the browser. They need the API's network
+      # and operator account, but never its key.
+      HEDERA_NETWORK: ${HEDERA_NETWORK:-testnet}
+      HEDERA_OPERATOR_ID: ${HEDERA_OPERATOR_ID:-}
+      HEDERA_MIRROR_URL: ${HEDERA_MIRROR_URL:-}
     init: true
     ports:
       - '127.0.0.1:${WEB_HOST_PORT:-3000}:3000'

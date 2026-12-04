@@ -12,8 +12,10 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY apps/field/package.json apps/field/
 RUN pnpm install --frozen-lockfile --filter asili-trace --filter @asili-trace/web...
+COPY packages/shared packages/shared
 COPY apps/web apps/web
-RUN pnpm --filter @asili-trace/web run build
+# Builds the shared package first, because the web app imports its built files.
+RUN pnpm --filter @asili-trace/web... run build
 
 # The container doesn't use npm, Corepack or Yarn, which come with the Node.js image.
 FROM node AS node-files
