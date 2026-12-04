@@ -1,4 +1,4 @@
-// Tables for Milestone 1. See docs/data-model.md.
+// The database tables. See docs/data-model.md.
 //
 // Prisma can't describe the CHECK constraints, partial indexes and append-only triggers. They are
 // in the SQL migrations. Geometry is only read and written with raw SQL.
@@ -134,6 +134,17 @@ enum SmsStatus {
   @@map("sms_status")
 }
 
+/// pending: built, not posted yet. submitted: Hedera accepted it. confirmed: the mirror node has it.
+/// failed: the last attempt failed, and it will be tried again.
+enum AnchorBatchStatus {
+  pending
+  submitted
+  confirmed
+  failed
+
+  @@map("anchor_batch_status")
+}
+
 enum FlagSeverity {
   low
   medium
@@ -168,6 +179,7 @@ model Organisation {
   transformations Transformation[]
   dispatchesSent  Dispatch[]       @relation("DispatchFrom")
   dispatchesTo    Dispatch[]       @relation("DispatchTo")
+  anchorTopics    AnchorTopic[]
 
   @@unique([type, name])
   @@map("organisation")
@@ -432,9 +444,12 @@ model Event {
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  anchorBatch  AnchorBatch?  @relation(fields: [anchorBatchId], references: [id], onDelete: Restrict)
+  proof        EventProof?
 
   @@index([organisationId, createdAt])
   @@index([entityType, entityId])
+  @@index([anchorBatchId])
   @@map("event")
 }
 
@@ -648,4 +663,80 @@ model SmsMessage {
   @@index([status, nextAttemptAt])
   @@index([farmerId])
   @@map("sms_message")
+}
+
+/// One Hedera topic per organisation and network, and one per network for platform events, such as
+/// adding an admin. Each topic's submit key is ours, so only we can post to it. Switching networks
+/// creates new topics, and the old ones stay here.
+model AnchorTopic {
+  id             String   @id @db.Uuid
+  /// testnet or mainnet (CHECK constraint).
+  network        String
+  /// Empty for the platform topic. One topic per organisation and network (partial unique indexes).
+  organisationId String?  @map("organisation_id") @db.Uuid
+  /// Such as 0.0.12345.
+  topicId        String   @map("topic_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  batches      AnchorBatch[]
+
+  @@unique([network, topicId])
+  @@map("anchor_topic")
+}
+
+/// A batch of events whose Merkle root is posted to a topic (SPEC section 7.2). Its contents can't
+/// change once it's created, and nothing can change once it's confirmed (triggers).
+model AnchorBatch {
+  id                 String            @id @db.Uuid
+  anchorTopicId      String            @map("anchor_topic_id") @db.Uuid
+  merkleRoot         String            @map("merkle_root") @db.Char(64)
+  eventCount         Int               @map("event_count")
+  firstEventAt       DateTime          @map("first_event_at") @db.Timestamptz(3)
+  lastEventAt        DateTime          @map("last_event_at") @db.Timestamptz(3)
+  /// The exact text posted to the topic.
+  message            String
+  status             AnchorBatchStatus @default(pending)
+  attempts           Int               @default(0)
+  nextAttemptAt      DateTime          @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  /// The last error's name or Hedera status code. Never a message that could contain a secret.
+  lastError          String?           @map("last_error")
+  /// Such as 0.0.1001@1712345678.123456789.
+  hederaTxId         String?           @map("hedera_tx_id")
+  sequenceNumber     BigInt?           @map("sequence_number")
+  /// Seconds and nanoseconds, as the mirror node gives it, such as 1712345678.123456789.
+  consensusTimestamp String?           @map("consensus_timestamp")
+  submittedAt        DateTime?         @map("submitted_at") @db.Timestamptz(3)
+  confirmedAt        DateTime?         @map("confirmed_at") @db.Timestamptz(3)
+  /// When the 30-minute alert was raised, so it's only raised once.
+  alertedAt          DateTime?         @map("alerted_at") @db.Timestamptz(3)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  topic  AnchorTopic  @relation(fields: [anchorTopicId], references: [id], onDelete: Restrict)
+  events Event[]
+  proofs EventProof[]
+
+  @@index([status, nextAttemptAt])
+  @@index([anchorTopicId])
+  @@map("anchor_batch")
+}
+
+/// Where an event is in its batch's Merkle tree, and the sibling hashes from it up to the root.
+/// Append-only (trigger).
+model EventProof {
+  eventId       String   @id @map("event_id") @db.Uuid
+  anchorBatchId String   @map("anchor_batch_id") @db.Uuid
+  leafIndex     Int      @map("leaf_index")
+  /// [{"side": "left" | "right", "hash": "<64 hex characters>"}], from the leaf up.
+  proof         Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  event Event       @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  batch AnchorBatch @relation(fields: [anchorBatchId], references: [id], onDelete: Restrict)
+
+  @@unique([anchorBatchId, leafIndex])
+  @@map("event_proof")
 }

@@ -1,3 +1,4 @@
+import { startAnchoringWorker } from './anchoring.js';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db.js';
@@ -8,8 +9,10 @@ const config = loadConfig(process.env);
 const db = createDb(config.DATABASE_URL);
 const app = await buildApp(config, db);
 const stopSms = startSmsWorker(db, new Privacy(config), config, app.log);
+const stopAnchoring = startAnchoringWorker(db, config, app.log);
 app.addHook('onClose', async () => {
   stopSms();
+  stopAnchoring();
   await db.$disconnect();
 });
 

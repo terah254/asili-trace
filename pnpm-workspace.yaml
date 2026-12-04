@@ -15,11 +15,19 @@ allowBuilds:
   esbuild: false
   prisma: false
   '@prisma/engines': false
+  # Its postinstall script only prints a version-scheme warning. Comes with @grpc/grpc-js.
+  protobufjs: false
 
 # Security fixes for indirect dependencies. Remove each one when the package that needs it updates.
 overrides:
   # GHSA-7589-6fvf-x4pw. Prisma 7.10.1's command-line tool pins effect 3.20.0, which is affected.
   '@prisma/config>effect': 3.22.5
+  # GHSA-96hv-2xvq-fx4p, GHSA-37g9-w4hg-h9qr and GHSA-58qx-3vcg-4xpx. The Hiero SDK's ethers 6.16.0
+  # pins ws 8.17.1, which is affected. 8.23.1 is the same major version.
+  'ethers>ws': 8.23.1
+  # The Hiero SDK's crypto package lists expo-crypto as an optional peer, for React Native. pnpm
+  # links the field app's copy, which would put Expo into the API. The API runs on Node.js.
+  '@hiero-ledger/cryptography>expo-crypto': '-'
 
 # pnpm 12 also asks before a package can give instructions to AI coding agents ("skills").
 # These are denied: they are third-party instructions, and the project doesn't need them.

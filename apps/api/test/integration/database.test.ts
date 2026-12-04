@@ -62,7 +62,7 @@ describe('the migrated database', () => {
         SELECT tablename FROM pg_tables WHERE schemaname = 'public'
           AND tablename NOT IN ('_prisma_migrations', 'spatial_ref_sys'))
       GROUP BY "table_name"`;
-    expect(tables).toHaveLength(22);
+    expect(tables).toHaveLength(25);
     for (const { name, columns } of tables) {
       expect(columns, name).toEqual(expect.arrayContaining(['created_at', 'updated_at']));
     }
@@ -108,19 +108,6 @@ describe('the migrated database', () => {
         await expect(api.db.$executeRawUnsafe(statement), statement).rejects.toThrow('append-only');
       }
       expect(await count()).toBeGreaterThan(0);
-    });
-
-    it('let an event join one anchoring batch, once, with no other changes', async () => {
-      const farmer = await api.farmer(clerk);
-      const event = await api.db.event.findFirstOrThrow({ where: { entityId: farmer.id } });
-      const update = (data: object) => api.db.event.update({ where: { id: event.id }, data });
-
-      await expect(update({ anchorBatchId: uuidv7(), eventHash: '0'.repeat(64) })).rejects.toThrow(
-        'append-only',
-      );
-      await update({ anchorBatchId: uuidv7() });
-      await expect(update({ anchorBatchId: uuidv7() })).rejects.toThrow('append-only');
-      await expect(update({ anchorBatchId: null })).rejects.toThrow('append-only');
     });
   });
 

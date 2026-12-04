@@ -140,3 +140,72 @@ export function verifyAnchoredEvent(input: {
     anchoredAt: message && hedera.ok ? consensusTimestampToIso(message.consensusTimestamp) : null,
   };
 }
+
+// --- What the public endpoints return ------------------------------------------------------------
+
+/** `GET /verify/:id`. */
+export interface VerifiableEvent {
+  readonly event: {
+    readonly id: string;
+    readonly type: string;
+    readonly at: string;
+    readonly hash: string;
+    readonly payload: unknown;
+  };
+  /** Null until the event is in a batch. */
+  readonly anchor: {
+    readonly status: 'pending' | 'submitted' | 'confirmed' | 'failed';
+    readonly batchId: string;
+    readonly root: string;
+    readonly eventCount: number;
+    readonly from: string;
+    readonly to: string;
+    readonly network: string;
+    readonly topicId: string;
+    /** Null until Hedera accepts the batch. */
+    readonly sequenceNumber: number | null;
+    readonly transactionId: string | null;
+    /** Null until the mirror node confirms the batch. */
+    readonly consensusTimestamp: string | null;
+    readonly leafIndex: number;
+    readonly proof: readonly ProofStep[];
+  } | null;
+}
+
+export interface PublicLot {
+  readonly id: string;
+  readonly code: string;
+  readonly crop: string;
+  readonly productForm: string;
+}
+
+/** `GET /verify/lot/:lot`: the events in a lot's history, oldest first. */
+export interface VerifiableLot {
+  readonly lot: PublicLot;
+  readonly events: readonly VerifiableEvent[];
+}
+
+export interface OriginStep {
+  readonly at: string;
+  readonly step: 'processed' | 'dispatched' | 'received';
+  readonly organisation: string;
+  readonly process?: string;
+  readonly to?: string;
+}
+
+/** `GET /origin/:lot`, for the QR origin page. No personal data. */
+export interface OriginSummary {
+  readonly lot: PublicLot;
+  readonly region: {
+    readonly counties: readonly string[];
+    readonly cooperatives: readonly string[];
+  };
+  /** Dates in Kenya, such as 2026-12-04. */
+  readonly harvest: { readonly from: string; readonly to: string } | null;
+  readonly steps: readonly OriginStep[];
+  readonly anchoring: {
+    readonly network: string;
+    readonly events: number;
+    readonly confirmed: number;
+  };
+}

@@ -39,7 +39,7 @@ interface WeightedLot {
 }
 
 /** The lot, every lot it came from, and every delivery in them, however far back. */
-async function genealogy(db: Db, lotId: string) {
+export async function lotGenealogy(db: Db, lotId: string) {
   const lots = new Set<string>();
   const deliveries = new Set<string>();
   const transformations = new Set<string>();
@@ -151,7 +151,7 @@ function toEpcisEvent(event: StoredEvent): EpcisEvent | null {
 
 /** An EPCISDocument with the lot's whole history, oldest event first. */
 export async function buildLotEpcis(db: Db, lotId: string, now = new Date()) {
-  const { lots, deliveries, transformations, dispatches } = await genealogy(db, lotId);
+  const { lots, deliveries, transformations, dispatches } = await lotGenealogy(db, lotId);
   const events = await db.event.findMany({
     where: {
       OR: [

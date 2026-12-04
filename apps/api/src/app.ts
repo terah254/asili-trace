@@ -19,6 +19,7 @@ import { registerLotRoutes } from './routes/lots.js';
 import { registerOrganisationRoutes } from './routes/organisations.js';
 import { registerPlotRoutes } from './routes/plots.js';
 import { registerUserRoutes } from './routes/users.js';
+import { registerVerifyRoutes } from './routes/verify.js';
 import { redactWebhookUrl, registerWebhookRoutes } from './routes/webhooks.js';
 
 /** Builds the API without listening on a port, so tests can call it in-process. */
@@ -97,6 +98,7 @@ export async function buildApp(config: Config, db: Db): Promise<FastifyInstance>
   registerLotRoutes(app, context);
   registerFlagRoutes(app, context);
   registerWebhookRoutes(app, context);
+  registerVerifyRoutes(app, context);
 
   return app;
 }

@@ -1,3 +1,4 @@
+import { hederaEntityId, hederaNetworks } from '@asili-trace/shared';
 import { z } from 'zod';
 
 const isSet = (value: string) => value.trim() !== '';
@@ -104,8 +105,33 @@ const configSchema = z
     AT_CALLBACK_SECRET: optional(secretKey),
     /** How often the SMS worker checks for messages to send. */
     SMS_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(15),
+
+    /** testnet, unless the project owner approves mainnet (SPEC rule 5). */
+    HEDERA_NETWORK: z.enum(hederaNetworks).default('testnet'),
+    /** The account that pays for topics and anchor messages, such as 0.0.12345. */
+    HEDERA_OPERATOR_ID: optional(hederaEntityId),
+    /**
+     * Its private key, DER-encoded as hex (it starts with 30), which works for both ED25519 and
+     * ECDSA keys. It's also every topic's submit key. Nothing is anchored until both are set.
+     */
+    HEDERA_OPERATOR_KEY: optional(z.string().regex(/^30[0-9a-fA-F]{60,400}$/)),
+    /** The mirror node's REST API. Hedera's public mirror node for the network if empty. */
+    HEDERA_MIRROR_URL: optional(z.url({ protocol: /^https?$/ })),
+    /** How often new events are gathered into batches (SPEC section 7.2). */
+    ANCHOR_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86_400).default(300),
   })
   .superRefine((config, context) => {
+    // Half a Hedera account is a mistake, not a choice to turn anchoring off.
+    if ((config.HEDERA_OPERATOR_ID === undefined) !== (config.HEDERA_OPERATOR_KEY === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: [
+          config.HEDERA_OPERATOR_ID === undefined ? 'HEDERA_OPERATOR_ID' : 'HEDERA_OPERATOR_KEY',
+        ],
+        message: 'Set both HEDERA_OPERATOR_ID and HEDERA_OPERATOR_KEY, or neither',
+      });
+    }
+
     // Reusing a key for two purposes means that one leak breaks both.
     const keys: [string, Buffer][] = [
       ['APP_ENCRYPTION_KEY', config.APP_ENCRYPTION_KEY],
