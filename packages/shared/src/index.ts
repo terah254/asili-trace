@@ -1,6 +1,10 @@
+export * from './anchor.js';
 export * from './canonical.js';
 export * from './domain.js';
 export * from './event.js';
 export * from './geo.js';
+export * from './hedera.js';
+export * from './merkle.js';
 export * from './uuid.js';
+export * from './verify.js';
 export { healthResponseSchema, type HealthResponse } from './health.js';
