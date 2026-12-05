@@ -275,6 +275,7 @@ describe('plots', () => {
     it('uses the limits in the config table, which are all unconfirmed placeholders', async () => {
       const settings = await api.db.config.findMany({ orderBy: { key: 'asc' } });
       expect(settings.map(({ key }) => key)).toEqual([
+        'anomaly.flag_threshold',
         'dispatch.received_tolerance',
         'gps.max_accuracy_m',
         'gps.max_walking_speed_mps',
@@ -284,6 +285,7 @@ describe('plots', () => {
         'plot.max_area_ha',
         'plot.max_overlap_pct',
         'plot.min_area_ha',
+        'quality.pass_marks',
         'season.start',
         'yield.max_kg_per_ha',
       ]);

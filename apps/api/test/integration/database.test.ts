@@ -62,7 +62,7 @@ describe('the migrated database', () => {
         SELECT tablename FROM pg_tables WHERE schemaname = 'public'
           AND tablename NOT IN ('_prisma_migrations', 'spatial_ref_sys'))
       GROUP BY "table_name"`;
-    expect(tables).toHaveLength(25);
+    expect(tables).toHaveLength(27);
     for (const { name, columns } of tables) {
       expect(columns, name).toEqual(expect.arrayContaining(['created_at', 'updated_at']));
     }
