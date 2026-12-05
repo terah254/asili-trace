@@ -2,6 +2,45 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 5 (5 December 2026)
+
+### Packages and tools
+
+1. **scikit-learn 1.9.1 and numpy 2.5.5.** scikit-learn 1.9 also brings scipy 1.18.1, joblib, threadpoolctl and `narwhals`, all pinned in `uv.lock`.
+2. **No pandas yet.** The spec lists it for the ML service, but numpy and Python's `csv` module are enough here. It can be added when Milestone 6's Whisp adapter needs it.
+
+### Anomaly model
+
+3. **Six features, none of them identities.** The spec's inputs are farmer history, plot area, weight, time of day, clerk and collection point. An Isolation Forest can't use IDs, so the clerk and collection point are used as context: how many deliveries the clerk had already recorded that day, and the weight compared with the point's usual delivery. Plot area becomes this delivery's weight per hectare. See [anomaly-model.md](anomaly-model.md).
+4. **Features are as of the delivery's own time.** Only earlier deliveries count, so a score never changes because of later ones, and a delivery synced late from the field app is judged on what was known when it happened.
+5. **The model is trained on data with outliers in it.** Trained on ordinary deliveries alone, it found only about a third of the test outliers, at precision 0.5. An Isolation Forest can only tell that something is beyond the range it saw, not how far beyond. Mixing in 3% outliers, without labels, as real data will have, gave precision 0.73 and recall 0.85.
+6. **Too much per hectare is left to the yield rule.** The model found only about one in five such outliers, because only one feature is far out. Rule 3 checks it exactly, so it isn't one of the test outliers.
+7. **The threshold starts at 0.55.** On the test season, it flags 1% of ordinary deliveries and finds 85% of the outliers, with precision 0.73. A flag only asks someone to check. `TODO(confirm-with-partner)`: choose it with pilot data and with how many flags staff can check.
+8. **Reasons come from a separate rule.** An Isolation Forest doesn't explain its scores, so reasons name the features outside the range seen in training. The docs say so, rather than presenting them as the model's own reasoning.
+9. **A model's version is a hash** of its training data, settings and scikit-learn version, so the same data gives the same version everywhere. The tests and the Docker image both give `iforest-synthetic-1-168dd1f3f3bc`.
+10. **The default model is built into the Docker image**, from the synthetic data, so no model file is kept in Git. A retrained model is mounted with `MODEL_DIR`. Model files can run code when they're loaded, so only load ones this project built.
+11. **A worker scores deliveries after they're saved**, never inside the clerk's request, and a score never blocks anything, as the spec asks. If the ML service is down, deliveries are scored later.
+12. **Each score is an event**, `delivery.scored`, so the model version used for each delivery is anchored on Hedera. The event names the reasons' features, and the full reasons stay in `anomaly_score`.
+13. **Each score keeps the features it was given**, so pilot data can retrain the model. They're numbers about the delivery, with no personal data.
+14. **One score per delivery.** A retrained model scores new deliveries. Old scores stay as they were, with the version that made them.
+15. **The ML service has no sign-in.** It must only be reachable from the API. Docker Compose publishes it on `localhost` for testing. Milestone 8's security review should check this for the pilot.
+
+### Quality tests and maturity
+
+16. **Pass marks are settings**, per crop and test, each with a unit and a minimum, a maximum or both. If there's a pass mark, it decides whether a test passed, and the test must use its unit. Otherwise, such as for `other`, the tester decides. Every pass mark is a placeholder. `TODO(confirm-with-partner)`.
+17. **`maturity_float` is the share of a kernel sample that floats in water**, with a minimum to pass. `TODO(confirm-with-partner)`: confirm the method, what's measured and the pass mark.
+18. **"Kernel export lot" means any kernel lot.** Cracking into kernel, and adding to a kernel lot, both check the inputs' whole history, back to the deliveries.
+19. **The manager's override is explaining or resolving the maturity flag**, which needs a written reason. It uses Milestone 3's flag review, so processors and exporters can do it for their own lots too (Milestone 3, decision 7).
+20. **Only failed maturity tests raise flags.** Other failed tests are recorded, but the spec only asks for maturity. `TODO(confirm-with-partner)`: decide whether wet coffee or low kernel recovery should be flagged too.
+21. **Tests can't be changed.** A correction is a new test.
+22. **The field app doesn't record quality tests yet.** The spec's field app screens include it, but Milestone 5 only adds the API. It's a follow-up.
+23. **Closure windows were done in Milestone 3** (decision 13 there). Milestone 5's acceptance check for them is the existing test in `rules.test.ts`.
+
+### Tests
+
+24. **The Python tests check the documented numbers** on a test season the model never saw. Five more seasons are in the docs.
+25. **The API tests use a fake scorer**, and limit scoring to their own deliveries, because test files share one database.
+
 ## Milestone 4 (4 December 2026)
 
 ### Packages and tools

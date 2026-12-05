@@ -1,6 +1,6 @@
 # Data model
 
-This page describes the database as of Milestone 4. The tables are defined in [schema.prisma](../apps/api/prisma/schema.prisma). Rules that Prisma can't describe are in the [SQL migrations](../apps/api/prisma/migrations).
+This page describes the database as of Milestone 5. The tables are defined in [schema.prisma](../apps/api/prisma/schema.prisma). Rules that Prisma can't describe are in the [SQL migrations](../apps/api/prisma/migrations).
 
 ## Conventions
 
@@ -37,6 +37,8 @@ This page describes the database as of Milestone 4. The tables are defined in [s
 | `audit_log`       | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it  |
 | `config`          | Settings a partner must confirm. Every value is currently a placeholder                                                   |
 | `idempotency_key` | Keys the field app used to make retries safe, and the record each one created. Never the response itself                  |
+| `quality_test`    | A quality test on a delivery or a lot, whether it passed, and the pass mark used. Append-only                             |
+| `anomaly_score`   | A delivery's anomaly score, the model version that made it, its reasons and the features it was given. One per delivery   |
 
 Every event and audit entry that belongs to an organisation stores its ID. Admins don't have to belong to an organisation. If an admin doesn't, events about that admin's account don't either.
 
@@ -44,7 +46,6 @@ The other tables in SPEC section 5 will be added by the milestone that first use
 
 | Milestone | Tables             |
 | --------- | ------------------ |
-| M5        | `quality_test`     |
 | M6        | `compliance_check` |
 | M7        | `payment`          |
 
@@ -69,7 +70,7 @@ Keys are never deleted yet. Milestone 8 should remove old ones.
 The API checks these rules first and returns clear errors. The database is the backstop.
 
 - **Consent:** triggers refuse a plot or delivery if the farmer has no active consent. They lock the consent record, so a withdrawal either waits for the new record or prevents it. A farmer can only have one active consent.
-- **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text`, `event`, `anchor_topic` and `event_proof`. The only exception is adding an event to its anchoring batch, once, and only a batch on its own organisation's topic.
+- **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text`, `event`, `anchor_topic`, `event_proof`, `quality_test` and `anomaly_score`. The only exception is adding an event to its anchoring batch, once, and only a batch on its own organisation's topic.
 - **Anchor batches:** a batch's contents (root, size, times, message and topic) never change, and once it's confirmed nothing does. When the transaction that makes it commits, it must hold exactly its number of events, each with a proof.
 - **Accounts:** everyone except admins must belong to an organisation. Clerks have a PIN and no email or password. Everyone else has an email and password and no PIN. Emails are always lowercase.
 - **Plots:** the location must be valid and match how it was captured: a point with no area, or a polygon with an area. A plot with a mocked location must have the status `rejected`.
@@ -190,34 +191,40 @@ A lot's **available weight** is its weight after it was last received (or the we
 
 ### Rules and flags
 
-| Rule                      | When it applies                                                                                                          | What happens                                                                  |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Mass balance (processing) | A transformation's outputs weigh more than its inputs × the maximum ratio for the crop and process, plus the tolerance   | A high flag on every output lot                                               |
-| Mass balance (lots)       | More is taken from a lot than it has, plus the tolerance                                                                 | A high flag on the lot that received the extra weight                         |
-| Received weight           | More arrives than was dispatched, plus the received tolerance                                                            | Refused with a 422 error                                                      |
-| Yield ceiling             | A delivery takes the farmer's season total above their mapped plot area × the maximum yield for the cooperative's county | A high flag on the delivery. Point-only plots have no area, so aren't counted |
-| Closure window            | Macadamia delivered on a date (in Kenya) inside a closure window an admin entered                                        | A high flag on the delivery, naming the notice                                |
-| Farmer dispute            | A farmer reports a delivery as wrong by USSD                                                                             | A medium flag on the delivery, once per delivery                              |
+| Rule                      | When it applies                                                                                                          | What happens                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mass balance (processing) | A transformation's outputs weigh more than its inputs × the maximum ratio for the crop and process, plus the tolerance   | A high flag on every output lot                                                                                                               |
+| Mass balance (lots)       | More is taken from a lot than it has, plus the tolerance                                                                 | A high flag on the lot that received the extra weight                                                                                         |
+| Received weight           | More arrives than was dispatched, plus the received tolerance                                                            | Refused with a 422 error                                                                                                                      |
+| Yield ceiling             | A delivery takes the farmer's season total above their mapped plot area × the maximum yield for the cooperative's county | A high flag on the delivery. Point-only plots have no area, so aren't counted                                                                 |
+| Closure window            | Macadamia delivered on a date (in Kenya) inside a closure window an admin entered                                        | A high flag on the delivery, naming the notice                                                                                                |
+| Farmer dispute            | A farmer reports a delivery as wrong by USSD                                                                             | A medium flag on the delivery, once per delivery                                                                                              |
+| Maturity (rule 7)         | A macadamia delivery or lot fails a `maturity_float` test                                                                | A high flag on it. Until it's explained or resolved, nothing with it in its history can be cracked into kernel or added to a kernel lot (409) |
+| Anomaly                   | The anomaly model scores a delivery at or above `anomaly.flag_threshold` ([anomaly-model.md](anomaly-model.md))          | A medium flag on the delivery, with the model's reasons. Never blocks                                                                         |
 
 A lot with an open **high** flag can't be closed or dispatched. A manager, processor or exporter with access to the lot unblocks it by **explaining** the flag (it was correct) or **resolving** it (it was fixed). Either way, they must write why. The flag keeps the text, and the event only has its HMAC, because free text can contain personal details. Flags never block deliveries: the farmer has already handed over the crop.
+
+**Quality tests** are recorded on a delivery by its cooperative, or on a lot by the organisation holding it. If `quality.pass_marks` has a pass mark for the crop and test, it decides whether the test passed, and the test must use its unit. Tests without one, such as `other`, are decided by the tester. A correction is a new test.
 
 ## Settings
 
 The rules' limits come from the `config` table. There are no fallback values in the code: if a setting is missing or invalid, anything that needs it is refused. Every value below is a **placeholder** marked `TODO(confirm-with-partner)` and `confirmed_by_partner = false`:
 
-| Key                           | Placeholder                                                                                              |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `plot.min_area_ha`            | 0.01                                                                                                     |
-| `plot.max_area_ha`            | 20                                                                                                       |
-| `plot.max_overlap_pct`        | 10                                                                                                       |
-| `gps.max_accuracy_m`          | 20                                                                                                       |
-| `gps.max_walking_speed_mps`   | 3                                                                                                        |
-| `mass_balance.max_ratio`      | Coffee: pulping 0.6, drying 0.6, milling 0.85, sorting 1. Macadamia: drying 0.9, cracking 0.4, sorting 1 |
-| `mass_balance.tolerance`      | 0.02 (2%)                                                                                                |
-| `dispatch.received_tolerance` | 0.005 (0.5%)                                                                                             |
-| `yield.max_kg_per_ha`         | Coffee 8000, macadamia 5000, as `default`. Counties can have their own values                            |
-| `season.start`                | Coffee 1 October, macadamia 1 February (`MM-DD`)                                                         |
-| `macadamia.closure_windows`   | None. Each window has `from` and `to` dates and a `noticeReference`                                      |
+| Key                           | Placeholder                                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plot.min_area_ha`            | 0.01                                                                                                                                                                              |
+| `plot.max_area_ha`            | 20                                                                                                                                                                                |
+| `plot.max_overlap_pct`        | 10                                                                                                                                                                                |
+| `gps.max_accuracy_m`          | 20                                                                                                                                                                                |
+| `gps.max_walking_speed_mps`   | 3                                                                                                                                                                                 |
+| `mass_balance.max_ratio`      | Coffee: pulping 0.6, drying 0.6, milling 0.85, sorting 1. Macadamia: drying 0.9, cracking 0.4, sorting 1                                                                          |
+| `mass_balance.tolerance`      | 0.02 (2%)                                                                                                                                                                         |
+| `dispatch.received_tolerance` | 0.005 (0.5%)                                                                                                                                                                      |
+| `yield.max_kg_per_ha`         | Coffee 8000, macadamia 5000, as `default`. Counties can have their own values                                                                                                     |
+| `season.start`                | Coffee 1 October, macadamia 1 February (`MM-DD`)                                                                                                                                  |
+| `macadamia.closure_windows`   | None. Each window has `from` and `to` dates and a `noticeReference`                                                                                                               |
+| `anomaly.flag_threshold`      | 0.55. Scores at or above it raise a medium flag. Chosen from the synthetic data ([anomaly-model.md](anomaly-model.md))                                                            |
+| `quality.pass_marks`          | Coffee: moisture at most 12 %, cup score at least 80 points. Macadamia: moisture at most 10 %, `maturity_float` (kernels that float) at least 75 %, kernel recovery at least 28 % |
 
 Admins change a setting with `PUT /config/:key`. The value is checked with the same schema the rules use, and each change is saved as a `config.changed` event and audit entry. Set `confirmedByPartner` to `true` only when the partner has confirmed the value.
 

@@ -1,20 +1,20 @@
 # Architecture
 
-This page separates what exists today (Milestone 4) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
+This page separates what exists today (Milestone 5) from what [SPEC.md](../SPEC.md) plans. Update it with every milestone.
 
 ## What exists today
 
 Docker Compose runs four services. A fifth, `migrate`, applies database migrations and then exits. The API only starts if the migrations succeed.
 
-| Service   | Technology              | What it does now                                                                      | Port on your computer |
-| --------- | ----------------------- | ------------------------------------------------------------------------------------- | --------------------- |
-| `api`     | Node.js 24, Fastify     | The REST API, the SMS and anchoring workers, and Africa's Talking's callbacks         | 4000                  |
-| `migrate` | Prisma 7                | Applies database migrations, then exits                                               | None                  |
-| `web`     | Next.js App Router      | Public pages that check records against Hedera in the browser, and the QR origin page | 3000                  |
-| `ml`      | Python 3.12, FastAPI    | `GET /health`                                                                         | 8100                  |
-| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps                  | 5440                  |
+| Service   | Technology              | What it does now                                                                               | Port on your computer |
+| --------- | ----------------------- | ---------------------------------------------------------------------------------------------- | --------------------- |
+| `api`     | Node.js 24, Fastify     | The REST API, the SMS, anchoring and anomaly-scoring workers, and Africa's Talking's callbacks | 4000                  |
+| `migrate` | Prisma 7                | Applies database migrations, then exits                                                        | None                  |
+| `web`     | Next.js App Router      | Public pages that check records against Hedera in the browser, and the QR origin page          | 3000                  |
+| `ml`      | Python 3.12, FastAPI    | Scores deliveries with the anomaly model (`POST /anomaly/score`)                               | 8100                  |
+| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps                           | 5440                  |
 
-Only the API and `migrate` use the database. The web app reads public records from the API through its own server. The ML service doesn't call the API yet. The API talks to two outside services: Africa's Talking, for SMS and USSD (see [SMS and USSD](#sms-and-ussd)), and Hedera, where it anchors events (see [Anchoring on Hedera](#anchoring-on-hedera)). Visitors' browsers also read Hedera's public mirror node directly.
+Only the API and `migrate` use the database. The web app reads public records from the API through its own server. The API calls the ML service to score deliveries. The ML service has no database and doesn't call the API. The API talks to two outside services: Africa's Talking, for SMS and USSD (see [SMS and USSD](#sms-and-ussd)), and Hedera, where it anchors events (see [Anchoring on Hedera](#anchoring-on-hedera)). Visitors' browsers also read Hedera's public mirror node directly.
 
 The **field app** (`apps/field`) is an Android app for clerks, built with Expo SDK 58. It isn't part of Docker Compose. It works offline, keeps an encrypted copy of what clerks need, and sends their work to the API when the phone has a connection. See [its README](../apps/field/README.md). The tables, event format and checks are described in [data-model.md](data-model.md), and personal data is described in [data-processing-register.md](data-processing-register.md).
 
@@ -44,28 +44,30 @@ Unexpected errors return a general message. Database errors are only logged by t
 
 ### Endpoints
 
-| Endpoint                                                                             | Who can use it                                   |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| `GET /health`, `GET /ready`                                                          | Anyone                                           |
-| `POST /auth/login`, `/auth/device-login`, `/auth/refresh`, `/auth/logout`            | Anyone, with a lower rate limit                  |
-| `GET`, `POST /organisations`                                                         | Admins                                           |
-| `GET`, `POST /users`; `POST /users/:id/deactivate`                                   | Admins; managers for clerks in their cooperative |
-| `GET`, `POST /devices`; `POST /devices/:id/revoke`                                   | Admins; managers in their cooperative            |
-| `GET /farmers`, `GET /farmers/:id`                                                   | The cooperative's staff and admins               |
-| `POST /farmers`, `PATCH /farmers/:id`                                                | The cooperative's staff                          |
-| `POST /farmers/:id/consents`, `/farmers/:id/consents/withdraw`                       | The cooperative's staff                          |
-| `GET /farmers/:id/plots`, `/farmers/:id/deliveries`, `/plots/:id`, `/deliveries/:id` | The cooperative's staff and admins               |
-| `POST /farmers/:id/plots`, `POST /deliveries`                                        | The cooperative's staff                          |
-| `GET /plots` (no exact locations), `GET /consent-texts`                              | The cooperative's staff and admins               |
-| `GET /me`                                                                            | Anyone signed in                                 |
-| `GET /lots`, `/lots/:id`, `/lots/:id/epcis`, `/dispatches`, `/flags`, `/config`      | Managers, processors, exporters and admins       |
-| `POST /lots`, `/lots/:id/inputs`, `/lots/:id/close`, `/lots/:id/dispatch`            | Managers, processors and exporters               |
-| `POST /transformations`, `/dispatches/:id/receive`                                   | Managers, processors and exporters               |
-| `POST /flags/:id/explain`, `/flags/:id/resolve`                                      | Managers, processors and exporters               |
-| `PUT /config/:key`                                                                   | Admins                                           |
-| `POST /webhooks/africastalking/:secret/ussd`, `.../sms-delivery`                     | Africa's Talking, with the secret in the address |
-| `GET /verify/:id`, `/verify/lot/:lot`, `/origin/:lot`                                | Anyone, without signing in                       |
-| `GET /anchoring/status`                                                              | Managers, processors, exporters and admins       |
+| Endpoint                                                                             | Who can use it                                                        |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `GET /health`, `GET /ready`                                                          | Anyone                                                                |
+| `POST /auth/login`, `/auth/device-login`, `/auth/refresh`, `/auth/logout`            | Anyone, with a lower rate limit                                       |
+| `GET`, `POST /organisations`                                                         | Admins                                                                |
+| `GET`, `POST /users`; `POST /users/:id/deactivate`                                   | Admins; managers for clerks in their cooperative                      |
+| `GET`, `POST /devices`; `POST /devices/:id/revoke`                                   | Admins; managers in their cooperative                                 |
+| `GET /farmers`, `GET /farmers/:id`                                                   | The cooperative's staff and admins                                    |
+| `POST /farmers`, `PATCH /farmers/:id`                                                | The cooperative's staff                                               |
+| `POST /farmers/:id/consents`, `/farmers/:id/consents/withdraw`                       | The cooperative's staff                                               |
+| `GET /farmers/:id/plots`, `/farmers/:id/deliveries`, `/plots/:id`, `/deliveries/:id` | The cooperative's staff and admins                                    |
+| `POST /farmers/:id/plots`, `POST /deliveries`                                        | The cooperative's staff                                               |
+| `GET /plots` (no exact locations), `GET /consent-texts`                              | The cooperative's staff and admins                                    |
+| `GET /me`                                                                            | Anyone signed in                                                      |
+| `GET /lots`, `/lots/:id`, `/lots/:id/epcis`, `/dispatches`, `/flags`, `/config`      | Managers, processors, exporters and admins                            |
+| `POST /lots`, `/lots/:id/inputs`, `/lots/:id/close`, `/lots/:id/dispatch`            | Managers, processors and exporters                                    |
+| `POST /transformations`, `/dispatches/:id/receive`                                   | Managers, processors and exporters                                    |
+| `POST /flags/:id/explain`, `/flags/:id/resolve`                                      | Managers, processors and exporters                                    |
+| `PUT /config/:key`                                                                   | Admins                                                                |
+| `POST /webhooks/africastalking/:secret/ussd`, `.../sms-delivery`                     | Africa's Talking, with the secret in the address                      |
+| `GET /verify/:id`, `/verify/lot/:lot`, `/origin/:lot`                                | Anyone, without signing in                                            |
+| `GET /anchoring/status`                                                              | Managers, processors, exporters and admins                            |
+| `POST`, `GET /deliveries/:id/quality-tests`                                          | The cooperative's staff; admins can also read                         |
+| `POST`, `GET /lots/:id/quality-tests`                                                | Managers, processors and exporters with the lot; admins can also read |
 
 "Staff" means clerks and managers. Managers can list all the users in their cooperative, but can only add or deactivate clerks. Most lists accept `limit` (up to 100) and `after` (the last ID on the previous page). A farmer's plots are returned in one list.
 
@@ -116,6 +118,22 @@ Every event's hash goes into a Merkle tree, and each tree's root is posted to He
 
 The web app's `/verify/:id`, `/verify/lot/:lot` and `/o/:lot` pages need no account. The browser reads a record and its proof from our API, then checks them itself: it hashes the record, follows the proof to the root, and reads the root from Hedera's public mirror node, not from our API. It also checks that the message was paid for by `HEDERA_OPERATOR_ID`, which the web server reads from its own settings. So a dishonest or hacked API can't make a changed record pass. See [verification.md](verification.md).
 
+### Anomaly scoring
+
+The API sends each new delivery to the ML service for an anomaly score (SPEC section 7.5). [anomaly-model.md](anomaly-model.md) explains the model, its training data and how well it does.
+
+| Setting                           | What it's for                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------ |
+| `ML_URL`                          | The ML service. Without it, deliveries aren't scored. Docker Compose uses its `ml` service |
+| `ANOMALY_WORKER_INTERVAL_SECONDS` | How often the API checks for deliveries to score. 30 by default                            |
+
+- **When:** a worker in the API checks for deliveries without a score, oldest first, up to 25 at a time. Recording a delivery never waits for the ML service.
+- **What it sends:** numbers worked out as they were when the delivery was made, such as the weight compared with the farmer's usual delivery and the hour in Kenya. Nothing that says who the farmer or clerk is.
+- **What it saves:** the score, the model's version, its reasons and the features, in `anomaly_score`, and a `delivery.scored` event. A score at or above the `anomaly.flag_threshold` setting raises a medium `anomaly` flag for staff to check. It never blocks anything.
+- **Failures:** if the ML service doesn't answer, the run stops and the deliveries are scored on a later one. Two API processes never score a delivery twice.
+
+The ML service has no sign-in. Docker Compose only publishes it on `localhost`, and it must never be reachable from the internet.
+
 ### Health, builds and tests
 
 - **Health and readiness:** `/health` only means that a service can answer requests. The API's `/ready` also checks the database, PostGIS and a migrated table. It's kept separate so a database problem doesn't make the API look as if it has crashed.
@@ -132,7 +150,6 @@ This is a local development and CI setup, not a production deployment. Rate limi
 
 | Milestone | Main additions                                         |
 | --------- | ------------------------------------------------------ |
-| M5        | Anomaly scoring and the macadamia quality module       |
 | M6        | Whisp compliance agent, EUDR GeoJSON and evidence pack |
 | M7        | M-Pesa payment matching, dashboards and metrics        |
 | M8        | Security hardening, backups and pilot readiness        |

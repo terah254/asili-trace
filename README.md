@@ -2,7 +2,7 @@
 
 Asili Trace is an open-source platform that will prove where a lot of Kenyan coffee or macadamia came from, from farmer delivery to export. The full plan is in [SPEC.md](SPEC.md).
 
-**Status: Milestone 4 (Hedera anchoring and public verification).** The API can register farmers with their consent, map and check plots, and record deliveries. The Android field app lets clerks do this offline and syncs each record exactly once. Cooperatives, processors and exporters can group deliveries into lots, record processing and send lots to each other, with weight checks and flags. Farmers get an SMS receipt for each delivery, and can check their records by USSD. Each lot's history can be exported as GS1 EPCIS 2.0. The API creates a hashed event for each change and anchors the hashes on Hedera testnet in Merkle batches. Anyone can check a record, or a lot's whole history, on the web app: the browser checks it against Hedera itself. Each lot also has a public origin page for its QR code. There are no web dashboards yet.
+**Status: Milestone 5 (anomaly scoring and quality tests).** The API can register farmers with their consent, map and check plots, and record deliveries. The Android field app lets clerks do this offline and syncs each record exactly once. Cooperatives, processors and exporters can group deliveries into lots, record processing and send lots to each other, with weight checks and flags. Farmers get an SMS receipt for each delivery, and can check their records by USSD. Each lot's history can be exported as GS1 EPCIS 2.0. The API creates a hashed event for each change and anchors the hashes on Hedera testnet in Merkle batches. Anyone can check a record, or a lot's whole history, on the web app: the browser checks it against Hedera itself. Each lot also has a public origin page for its QR code. An anomaly model, trained on made-up data so far, scores every delivery, and unusual ones are flagged for staff to check. Cooperatives and processors record quality tests, and macadamia that fails a maturity test stays out of kernel lots until a manager explains why it can go in. There are no web dashboards yet.
 
 **Don't use it with real farmers.** The consent text and every rule limit are placeholders, and the [data processing register](docs/data-processing-register.md) lists what still needs to be decided.
 
@@ -22,6 +22,7 @@ Asili Trace is an open-source platform that will prove where a lot of Kenyan cof
 - [Data model](docs/data-model.md): tables, encryption, events, hashing, plot checks, lots and rules
 - [EPCIS mapping](docs/epcis-mapping.md): how a lot's history becomes GS1 EPCIS 2.0 events
 - [Verification](docs/verification.md): what's anchored on Hedera, and how anyone can check a record
+- [Anomaly model](docs/anomaly-model.md): how deliveries are scored, how well it works on made-up data, and how to retrain it
 - [Data processing register](docs/data-processing-register.md): personal data, and what to decide before using real data
 - [Decisions](docs/decisions.md): choices made, and why
 
@@ -179,6 +180,8 @@ If you don't have Python 3.12 or uv, this runs the same checks in Docker from th
 ```sh
 docker build -f infra/docker/ml.Dockerfile --target test .
 ```
+
+The tests train the default anomaly model and check its precision and recall on made-up data. `uv run python -m app.cli` generates that data, retrains the model on pilot data and evaluates it ([anomaly model](docs/anomaly-model.md#retraining-on-pilot-data)).
 
 ## Security and privacy
 
