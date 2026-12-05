@@ -124,3 +124,16 @@ function databaseCauseOf(error: Error) {
     .safeParse(error);
   return parsed.data?.meta.driverAdapterError.cause;
 }
+
+/**
+ * A short code for an error, safe to store and log: its name, plus its status if it has one, such
+ * as `ReceiptStatusError:INSUFFICIENT_PAYER_BALANCE` from Hedera. Messages aren't used, in case
+ * one ever contains something private.
+ */
+export function errorCode(error: unknown): string {
+  if (!(error instanceof Error)) return 'UnknownError';
+  const status = (error as { status?: unknown }).status;
+  const code =
+    status !== undefined && status !== null ? `${error.name}:${String(status)}` : error.name;
+  return code.slice(0, 120);
+}

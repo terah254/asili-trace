@@ -121,15 +121,5 @@ export function mirrorNode(
   };
 }
 
-/**
- * A short code for an error, safe to store and log: its name, plus Hedera's status if it has one,
- * such as `ReceiptStatusError:INSUFFICIENT_PAYER_BALANCE`. Messages aren't used, in case one
- * ever contains something private.
- */
-export function errorCode(error: unknown): string {
-  if (!(error instanceof Error)) return 'UnknownError';
-  const status = (error as { status?: unknown }).status;
-  const code =
-    status !== undefined && status !== null ? `${error.name}:${String(status)}` : error.name;
-  return code.slice(0, 120);
-}
+// Kept here too, for code that already imports it from this module.
+export { errorCode } from './errors.js';

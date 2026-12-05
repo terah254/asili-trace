@@ -70,6 +70,9 @@ services:
       HEDERA_OPERATOR_KEY: ${HEDERA_OPERATOR_KEY:-}
       HEDERA_MIRROR_URL: ${HEDERA_MIRROR_URL:-}
       ANCHOR_INTERVAL_SECONDS: ${ANCHOR_INTERVAL_SECONDS:-300}
+      # The ml service scores deliveries. If it isn't running, the API tries again later.
+      ML_URL: ${ML_URL:-http://ml:8000}
+      ANOMALY_WORKER_INTERVAL_SECONDS: ${ANOMALY_WORKER_INTERVAL_SECONDS:-30}
     depends_on:
       db:
         condition: service_healthy

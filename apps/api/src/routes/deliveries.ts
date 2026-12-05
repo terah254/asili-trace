@@ -134,8 +134,19 @@ export function registerDeliveryRoutes(app: FastifyInstance, { db, config }: App
   app.get('/deliveries/:id', readOptions, async (request) => {
     const delivery = await db.delivery.findFirst({
       where: { id: idParam(request), farmer: farmerScope(actorOf(request)) },
+      include: { anomalyScore: true },
     });
     if (!delivery) throw notFound();
-    return deliveryResponse(delivery);
+    const { anomalyScore, ...fields } = delivery;
+    return {
+      ...deliveryResponse(fields),
+      // Null until the anomaly model has scored it (SPEC section 7.5).
+      anomalyScore: anomalyScore && {
+        score: anomalyScore.score.toFixed(4),
+        modelVersion: anomalyScore.modelVersion,
+        reasons: anomalyScore.reasons,
+        scoredAt: anomalyScore.createdAt,
+      },
+    };
   });
 }

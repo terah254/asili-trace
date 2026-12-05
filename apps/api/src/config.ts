@@ -119,6 +119,11 @@ const configSchema = z
     HEDERA_MIRROR_URL: optional(z.url({ protocol: /^https?$/ })),
     /** How often new events are gathered into batches (SPEC section 7.2). */
     ANCHOR_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86_400).default(300),
+
+    /** The ML service, which scores deliveries (SPEC section 7.5). Deliveries aren't scored if empty. */
+    ML_URL: optional(z.url({ protocol: /^https?$/ })),
+    /** How often the API checks for deliveries to score. */
+    ANOMALY_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
   })
   .superRefine((config, context) => {
     // Half a Hedera account is a mistake, not a choice to turn anchoring off.
