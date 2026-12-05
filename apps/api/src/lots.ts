@@ -12,6 +12,7 @@ import type { Actor } from './auth/access.js';
 import { recordChange, type ChangeSource } from './changes.js';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, notFound, unprocessable } from './errors.js';
+import { lotGenealogy } from './epcis.js';
 import { blockingFlags, raiseFlags, type FlagInput } from './flags.js';
 import { Prisma, type Lot } from './generated/prisma/client.js';
 import { pastTime } from './routes/common.js';
@@ -61,7 +62,7 @@ export async function findLot(tx: Tx, actor: Actor, id: string): Promise<Lot> {
 }
 
 /** A lot the user's organisation holds now, so it can change it. */
-async function heldLot(tx: Tx, actor: Actor, id: string): Promise<Lot> {
+export async function heldLot(tx: Tx, actor: Actor, id: string): Promise<Lot> {
   const lot = await findLot(tx, actor, id);
   if (lot.holderOrganisationId !== organisationOf(actor)) throw forbidden();
   return lot;
@@ -201,6 +202,12 @@ export async function addLotInputs(
   if (current.status !== 'open') {
     throw new ApiError(409, 'lot_not_open', 'Only an open lot can take more inputs');
   }
+  if (current.productForm === 'kernel') {
+    await requireMaturityCleared(tx, {
+      lotIds: sourceLotIds,
+      deliveryIds: inputs.flatMap((input) => ('deliveryId' in input ? [input.deliveryId] : [])),
+    });
+  }
 
   const { 'mass_balance.tolerance': tolerance } = await loadSettings(tx, [
     'mass_balance.tolerance',
@@ -277,6 +284,42 @@ export async function addLotInputs(
   );
 }
 
+/**
+ * Refuses to put anything into a kernel lot while something in its history failed a maturity test
+ * that nobody has explained or resolved (SPEC section 7.4, rule 7). Explaining or resolving the
+ * flag needs a written reason, so it's the manager's override.
+ */
+export async function requireMaturityCleared(
+  tx: Tx,
+  sources: { readonly lotIds: readonly string[]; readonly deliveryIds: readonly string[] },
+): Promise<void> {
+  const lots = new Set<string>();
+  const deliveries = new Set(sources.deliveryIds);
+  for (const lotId of sources.lotIds) {
+    const history = await lotGenealogy(tx, lotId);
+    for (const id of history.lots) lots.add(id);
+    for (const id of history.deliveries) deliveries.add(id);
+  }
+  const open = await tx.flag.findFirst({
+    where: {
+      rule: 'maturity_failed',
+      status: 'open',
+      OR: [
+        { entityType: 'lot', entityId: { in: [...lots] } },
+        { entityType: 'delivery', entityId: { in: [...deliveries] } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (open) {
+    throw new ApiError(
+      409,
+      'maturity_not_cleared',
+      'Something in this lot’s history failed a maturity test. A manager must explain or resolve that flag before it can go into a kernel lot',
+    );
+  }
+}
+
 /** Refuses the action while the lot has a high flag that nobody has explained or resolved. */
 async function requireNoBlockingFlags(tx: Tx, lot: Lot, action: string): Promise<void> {
   const blocking = await blockingFlags(tx, { type: 'lot', id: lot.id });
@@ -344,6 +387,10 @@ export async function recordTransformation(
     if (!(cropForms[crop] as readonly string[]).includes(output.productForm)) {
       throw unprocessable('wrong_form', 'An output form is not possible for this crop');
     }
+  }
+
+  if (input.outputs.some((output) => output.productForm === 'kernel')) {
+    await requireMaturityCleared(tx, { lotIds: inputIds, deliveryIds: [] });
   }
 
   const settings = await loadSettings(tx, ['mass_balance.max_ratio', 'mass_balance.tolerance']);

@@ -1,4 +1,4 @@
-import { crops, processes } from '@asili-trace/shared';
+import { crops, processes, qualityTestTypes } from '@asili-trace/shared';
 import { z } from 'zod';
 import type { Tx } from './db.js';
 
@@ -45,6 +45,26 @@ export const settingSchemas = {
         .refine(({ from, to }) => from <= to, 'The window must end on or after its start'),
     )
     .max(50),
+  /** Anomaly scores at or above this raise a medium flag (SPEC section 7.5). */
+  'anomaly.flag_threshold': z.number().min(0).max(1),
+  /** Pass marks for quality tests, by crop and test. Tests without one are decided by the tester. */
+  'quality.pass_marks': z.partialRecord(
+    z.enum(crops),
+    z.partialRecord(
+      z.enum(qualityTestTypes),
+      z
+        .strictObject({
+          unit: z.string().trim().min(1).max(20),
+          min: z.number().optional(),
+          max: z.number().optional(),
+        })
+        .refine(({ min, max }) => min !== undefined || max !== undefined, 'Needs a min or a max')
+        .refine(
+          ({ min, max }) => min === undefined || max === undefined || min <= max,
+          'min must not be more than max',
+        ),
+    ),
+  ),
 };
 
 export type SettingKey = keyof typeof settingSchemas;

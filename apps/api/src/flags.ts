@@ -19,7 +19,9 @@ export interface FlagInput {
     | 'closure_window'
     | 'yield_ceiling'
     | 'mass_balance'
-    | 'farmer_dispute';
+    | 'farmer_dispute'
+    | 'maturity_failed'
+    | 'anomaly';
   readonly severity: FlagSeverity;
   readonly message: string;
   /** Records from the same cooperative that caused the flag. Never include anyone else's. */

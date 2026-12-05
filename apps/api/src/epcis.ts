@@ -1,4 +1,4 @@
-import type { Db } from './db.js';
+import type { Db, Tx } from './db.js';
 
 // Maps a lot's history to GS1 EPCIS 2.0 JSON. See docs/epcis-mapping.md.
 //
@@ -39,7 +39,7 @@ interface WeightedLot {
 }
 
 /** The lot, every lot it came from, and every delivery in them, however far back. */
-export async function lotGenealogy(db: Db, lotId: string) {
+export async function lotGenealogy(db: Tx, lotId: string) {
   const lots = new Set<string>();
   const deliveries = new Set<string>();
   const transformations = new Set<string>();

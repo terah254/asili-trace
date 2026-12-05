@@ -27,6 +27,8 @@ export const eventTypes = [
   'dispatch.received',
   'config.changed',
   'anchor_topic.created',
+  'quality_test.recorded',
+  'delivery.scored',
 ] as const;
 
 export type EventType = (typeof eventTypes)[number];

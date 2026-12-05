@@ -363,3 +363,36 @@ export const flagStatuses = ['open', 'explained', 'resolved'] as const;
 
 export type CreateLotInput = z.infer<typeof createLotSchema>;
 export type RecordTransformationInput = z.infer<typeof recordTransformationSchema>;
+
+// --- Quality tests (SPEC section 5 and section 7.4, rule 7) ---------------------------------------
+
+export const qualityTestTypes = [
+  'moisture',
+  'maturity_float',
+  'kernel_recovery',
+  'cup_score',
+  'other',
+] as const;
+
+export type QualityTestType = (typeof qualityTestTypes)[number];
+
+/** A measurement that can be zero, such as 0% of kernels floating, sent as a string. */
+const measurement = z
+  .string()
+  .regex(/^(0|[1-9]\d{0,8})(\.\d{1,3})?$/, 'Must be a decimal string with up to 3 decimal places');
+
+/**
+ * A quality test on a delivery or a lot. When the `quality.pass_marks` setting has a pass mark
+ * for the crop and test, the API decides whether it passed, and the unit must match. Otherwise,
+ * such as for "other", the tester says whether it passed.
+ */
+export const recordQualityTestSchema = z.strictObject({
+  id: clientId,
+  type: z.enum(qualityTestTypes),
+  value: measurement,
+  unit: shortText(20),
+  testedAt: timestamp,
+  passed: z.boolean().optional(),
+});
+
+export type RecordQualityTestInput = z.infer<typeof recordQualityTestSchema>;

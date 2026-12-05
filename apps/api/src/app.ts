@@ -18,6 +18,7 @@ import { registerFlagRoutes } from './routes/flags.js';
 import { registerLotRoutes } from './routes/lots.js';
 import { registerOrganisationRoutes } from './routes/organisations.js';
 import { registerPlotRoutes } from './routes/plots.js';
+import { registerQualityRoutes } from './routes/quality.js';
 import { registerUserRoutes } from './routes/users.js';
 import { registerVerifyRoutes } from './routes/verify.js';
 import { redactWebhookUrl, registerWebhookRoutes } from './routes/webhooks.js';
@@ -99,6 +100,7 @@ export async function buildApp(config: Config, db: Db): Promise<FastifyInstance>
   registerFlagRoutes(app, context);
   registerWebhookRoutes(app, context);
   registerVerifyRoutes(app, context);
+  registerQualityRoutes(app, context);
 
   return app;
 }

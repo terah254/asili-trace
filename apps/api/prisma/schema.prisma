@@ -145,6 +145,16 @@ enum AnchorBatchStatus {
   @@map("anchor_batch_status")
 }
 
+enum QualityTestType {
+  moisture
+  maturity_float
+  kernel_recovery
+  cup_score
+  other
+
+  @@map("quality_test_type")
+}
+
 enum FlagSeverity {
   low
   medium
@@ -180,6 +190,7 @@ model Organisation {
   dispatchesSent  Dispatch[]       @relation("DispatchFrom")
   dispatchesTo    Dispatch[]       @relation("DispatchTo")
   anchorTopics    AnchorTopic[]
+  qualityTests    QualityTest[]
 
   @@unique([type, name])
   @@map("organisation")
@@ -218,6 +229,7 @@ model User {
   transformations     Transformation[]
   dispatchesSent      Dispatch[]       @relation("DispatchSentBy")
   dispatchesReceived  Dispatch[]       @relation("DispatchReceivedBy")
+  qualityTests        QualityTest[]
 
   @@index([organisationId])
   @@map("user")
@@ -395,14 +407,17 @@ model Delivery {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  farmer      Farmer       @relation(fields: [farmerId], references: [id], onDelete: Restrict)
-  plot        Plot         @relation(fields: [plotId], references: [id], onDelete: Restrict)
-  clerk       User         @relation(fields: [clerkId], references: [id], onDelete: Restrict)
-  lotInput    LotInput?
-  smsMessages SmsMessage[]
+  farmer       Farmer        @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  plot         Plot          @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  clerk        User          @relation(fields: [clerkId], references: [id], onDelete: Restrict)
+  lotInput     LotInput?
+  smsMessages  SmsMessage[]
+  qualityTests QualityTest[]
+  anomalyScore AnomalyScore?
 
   @@index([farmerId])
   @@index([plotId])
+  @@index([clerkId, deliveredAt])
   @@map("delivery")
 }
 
@@ -533,6 +548,7 @@ model Lot {
   transformationInputs  TransformationInput[]
   transformationOutputs TransformationOutput[]
   dispatches            Dispatch[]
+  qualityTests          QualityTest[]
 
   @@index([holderOrganisationId, status])
   @@map("lot")
@@ -739,4 +755,53 @@ model EventProof {
 
   @@unique([anchorBatchId, leafIndex])
   @@map("event_proof")
+}
+
+/// A quality test on a delivery or a lot (SPEC section 5). Append-only: a correction is a new test.
+model QualityTest {
+  id             String          @id @db.Uuid
+  /// The organisation that did the test: the delivery's cooperative, or the lot's holder.
+  organisationId String          @map("organisation_id") @db.Uuid
+  /// Exactly one of deliveryId and lotId (CHECK constraint).
+  deliveryId     String?         @map("delivery_id") @db.Uuid
+  lotId          String?         @map("lot_id") @db.Uuid
+  type           QualityTestType
+  value          Decimal         @db.Decimal(12, 3)
+  unit           String
+  passed         Boolean
+  /// The pass mark from `quality.pass_marks` used to decide `passed`, or null if the tester decided.
+  passMark       Json?           @map("pass_mark")
+  testedAt       DateTime        @map("tested_at") @db.Timestamptz(3)
+  testerId       String          @map("tester_id") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  delivery     Delivery?    @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  lot          Lot?         @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  tester       User         @relation(fields: [testerId], references: [id], onDelete: Restrict)
+
+  @@index([deliveryId])
+  @@index([lotId])
+  @@map("quality_test")
+}
+
+/// The anomaly model's score for a delivery (SPEC section 7.5). One per delivery. Append-only.
+model AnomalyScore {
+  id           String   @id @db.Uuid
+  deliveryId   String   @unique @map("delivery_id") @db.Uuid
+  /// From 0 to 1. Higher is more unusual.
+  score        Decimal  @db.Decimal(5, 4)
+  modelVersion String   @map("model_version")
+  /// The model's reasons, in plain words. No personal data.
+  reasons      Json
+  /// Exactly what was sent to the model: numbers about the delivery, no personal data. Also used
+  /// to retrain the model on pilot data.
+  features     Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@map("anomaly_score")
 }
