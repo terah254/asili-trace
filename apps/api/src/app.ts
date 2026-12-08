@@ -7,11 +7,13 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { v7 as uuidv7 } from 'uuid';
 import { registerAccessControl } from './auth/access.js';
 import { registerAuthRoutes } from './auth/routes.js';
+import { mlComplianceAgent, type ComplianceAgent } from './compliance.js';
 import type { Config } from './config.js';
 import type { AppContext } from './context.js';
 import type { Db } from './db.js';
 import { ApiError, registerErrorHandling } from './errors.js';
 import { Privacy } from './privacy.js';
+import { registerComplianceRoutes } from './routes/compliance.js';
 import { registerDeliveryRoutes } from './routes/deliveries.js';
 import { registerFarmerRoutes } from './routes/farmers.js';
 import { registerFlagRoutes } from './routes/flags.js';
@@ -23,8 +25,17 @@ import { registerUserRoutes } from './routes/users.js';
 import { registerVerifyRoutes } from './routes/verify.js';
 import { redactWebhookUrl, registerWebhookRoutes } from './routes/webhooks.js';
 
+/** Services the API calls. Tests pass fakes. */
+export interface AppServices {
+  readonly complianceAgent?: ComplianceAgent | null;
+}
+
 /** Builds the API without listening on a port, so tests can call it in-process. */
-export async function buildApp(config: Config, db: Db): Promise<FastifyInstance> {
+export async function buildApp(
+  config: Config,
+  db: Db,
+  services: AppServices = {},
+): Promise<FastifyInstance> {
   const app = Fastify({
     // Fastify's built-in logger is pino, which writes structured JSON. Request bodies and headers
     // aren't logged.
@@ -89,7 +100,13 @@ export async function buildApp(config: Config, db: Db): Promise<FastifyInstance>
     return { status: 'ok', service: 'api' };
   });
 
-  const context: AppContext = { config, db, privacy: new Privacy(config) };
+  const complianceAgent =
+    services.complianceAgent !== undefined
+      ? services.complianceAgent
+      : config.ML_URL
+        ? mlComplianceAgent(config.ML_URL)
+        : null;
+  const context: AppContext = { config, db, privacy: new Privacy(config), complianceAgent };
   registerAuthRoutes(app, context);
   registerOrganisationRoutes(app, context);
   registerUserRoutes(app, context);
@@ -101,6 +118,7 @@ export async function buildApp(config: Config, db: Db): Promise<FastifyInstance>
   registerWebhookRoutes(app, context);
   registerVerifyRoutes(app, context);
   registerQualityRoutes(app, context);
+  registerComplianceRoutes(app, context);
 
   return app;
 }

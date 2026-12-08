@@ -10,8 +10,8 @@ import { COOP_READERS, COOP_STAFF, idParam, pageQuery } from './common.js';
 import { farmerScope, findFarmer } from './farmers.js';
 
 /**
- * Exact coordinates can only be seen by the farmer's cooperative and admins. Auditors and
- * importers get access when lots can be shared with them (Milestone 3 onwards).
+ * Exact coordinates can only be seen here by the farmer's cooperative and admins. Auditors see the
+ * locations of plots in lots shared with them through the EUDR export (routes/compliance.ts).
  */
 function plotScope(actor: Actor): Prisma.Sql {
   const { cooperativeId } = farmerScope(actor);

@@ -21,7 +21,8 @@ export interface FlagInput {
     | 'mass_balance'
     | 'farmer_dispute'
     | 'maturity_failed'
-    | 'anomaly';
+    | 'anomaly'
+    | 'deforestation_risk';
   readonly severity: FlagSeverity;
   readonly message: string;
   /** Records from the same cooperative that caused the flag. Never include anyone else's. */

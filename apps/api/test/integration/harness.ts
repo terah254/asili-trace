@@ -3,7 +3,7 @@ import { distanceM, type OrganisationType, type UserRole } from '@asili-trace/sh
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { v7 as uuidv7 } from 'uuid';
 import { inject } from 'vitest';
-import { buildApp } from '../../src/app.js';
+import { buildApp, type AppServices } from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/access.js';
 import { hashSecret } from '../../src/auth/secrets.js';
 import type { Config, Environment } from '../../src/config.js';
@@ -49,14 +49,14 @@ export class Harness {
     readonly privacy: Privacy,
   ) {}
 
-  static async start(overrides: Environment = {}): Promise<Harness> {
+  static async start(overrides: Environment = {}, services: AppServices = {}): Promise<Harness> {
     const config = testConfig({
       ...inject('keys'),
       ...overrides,
       DATABASE_URL: inject('databaseUrl'),
     });
     const db = createDb(config.DATABASE_URL);
-    return new Harness(await buildApp(config, db), db, config, new Privacy(config));
+    return new Harness(await buildApp(config, db, services), db, config, new Privacy(config));
   }
 
   async stop(): Promise<void> {

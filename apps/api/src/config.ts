@@ -120,10 +120,15 @@ const configSchema = z
     /** How often new events are gathered into batches (SPEC section 7.2). */
     ANCHOR_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86_400).default(300),
 
-    /** The ML service, which scores deliveries (SPEC section 7.5). Deliveries aren't scored if empty. */
+    /**
+     * The ML service, which scores deliveries (SPEC section 7.5) and runs the compliance agent
+     * (SPEC section 7.6). Deliveries aren't scored, and plots aren't checked, if empty.
+     */
     ML_URL: optional(z.url({ protocol: /^https?$/ })),
     /** How often the API checks for deliveries to score. */
     ANOMALY_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
+    /** The web app's address, for verification links in evidence packs. Links are paths if empty. */
+    PUBLIC_WEB_URL: optional(z.url({ protocol: /^https?$/ })),
   })
   .superRefine((config, context) => {
     // Half a Hedera account is a mistake, not a choice to turn anchoring off.

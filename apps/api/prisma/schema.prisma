@@ -155,6 +155,22 @@ enum QualityTestType {
   @@map("quality_test_type")
 }
 
+// Where a compliance check came from. Only whisp so far: a manual check is for later.
+enum ComplianceSource {
+  whisp
+  manual
+
+  @@map("compliance_source")
+}
+
+enum RiskLevel {
+  low
+  more_info_needed
+  high
+
+  @@map("risk_level")
+}
+
 enum FlagSeverity {
   low
   medium
@@ -213,13 +229,13 @@ model User {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organisation        Organisation?    @relation(fields: [organisationId], references: [id], onDelete: Restrict)
-  devices             Device[]         @relation("DeviceOwner")
-  registeredDevices   Device[]         @relation("DeviceRegisteredBy")
+  organisation        Organisation?     @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  devices             Device[]          @relation("DeviceOwner")
+  registeredDevices   Device[]          @relation("DeviceRegisteredBy")
   sessions            Session[]
   farmersCreated      Farmer[]
-  consentsRecorded    Consent[]        @relation("ConsentRecordedBy")
-  withdrawalsRecorded Consent[]        @relation("WithdrawalRecordedBy")
+  consentsRecorded    Consent[]         @relation("ConsentRecordedBy")
+  withdrawalsRecorded Consent[]         @relation("WithdrawalRecordedBy")
   plotsCreated        Plot[]
   deliveries          Delivery[]
   flagsResolved       Flag[]
@@ -227,9 +243,10 @@ model User {
   lotsCreated         Lot[]
   lotInputsAdded      LotInput[]
   transformations     Transformation[]
-  dispatchesSent      Dispatch[]       @relation("DispatchSentBy")
-  dispatchesReceived  Dispatch[]       @relation("DispatchReceivedBy")
+  dispatchesSent      Dispatch[]        @relation("DispatchSentBy")
+  dispatchesReceived  Dispatch[]        @relation("DispatchReceivedBy")
   qualityTests        QualityTest[]
+  complianceChecks    ComplianceCheck[]
 
   @@index([organisationId])
   @@map("user")
@@ -380,10 +397,11 @@ model Plot {
   createdAt       DateTime                               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  farmer        Farmer     @relation(fields: [farmerId], references: [id], onDelete: Restrict)
-  captureDevice Device?    @relation(fields: [captureDeviceId], references: [id], onDelete: Restrict)
-  createdBy     User       @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  deliveries    Delivery[]
+  farmer           Farmer            @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  captureDevice    Device?           @relation(fields: [captureDeviceId], references: [id], onDelete: Restrict)
+  createdBy        User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deliveries       Delivery[]
+  complianceChecks ComplianceCheck[]
 
   @@index([farmerId])
   @@index([geometry], type: Gist)
@@ -804,4 +822,40 @@ model AnomalyScore {
   delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
 
   @@map("anomaly_score")
+}
+
+/// A deforestation risk check of a plot by the compliance agent, with its signed verdict (SPEC
+/// section 7.6). A risk assessment, never a claim of EUDR compliance. Append-only: checking a plot
+/// again adds a row.
+model ComplianceCheck {
+  id                 String           @id @db.Uuid
+  plotId             String           @map("plot_id") @db.Uuid
+  source             ComplianceSource
+  /// whisp, or whisp-mock for made-up test results.
+  tool               String
+  modelOrToolVersion String           @map("model_or_tool_version")
+  /// The tool's full output for the plot.
+  result             Json
+  riskLevel          RiskLevel        @map("risk_level")
+  checkedAt          DateTime         @map("checked_at") @db.Timestamptz(3)
+  /// The geometry that was checked, exactly as the EUDR GeoJSON export writes it. Exact location:
+  /// only show it to people who may see the plot's coordinates.
+  inputGeometry      Json             @map("input_geometry")
+  /// Random. SHA-256 of the canonical JSON of {geometry, salt} is the verdict's geometry hash.
+  inputGeometrySalt  String           @map("input_geometry_salt")
+  inputGeometryHash  String           @map("input_geometry_hash")
+  verdictHash        String           @map("verdict_hash")
+  /// Ed25519 signature of the verdict's canonical JSON, base64.
+  signature          String
+  /// The agent's public key (raw 32 bytes, base64) that the signature was checked with.
+  agentPublicKey     String           @map("agent_public_key")
+  requestedById      String           @map("requested_by_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  plot        Plot @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  requestedBy User @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@index([plotId, checkedAt])
+  @@map("compliance_check")
 }

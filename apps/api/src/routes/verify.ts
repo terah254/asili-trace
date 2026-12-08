@@ -75,6 +75,11 @@ async function findPublicLot(db: Db, request: FastifyRequest) {
 async function lotHistory(db: Db, lotId: string) {
   const { lots, deliveries, transformations, dispatches } = await lotGenealogy(db, lotId);
   const lotIds = [...lots];
+  // Deforestation risk checks of the plots the lot came from (SPEC section 7.6).
+  const checks = await db.complianceCheck.findMany({
+    where: { plot: { deliveries: { some: { id: { in: [...deliveries] } } } } },
+    select: { id: true },
+  });
   const events = await db.event.findMany({
     where: {
       OR: [
@@ -85,6 +90,10 @@ async function lotHistory(db: Db, lotId: string) {
         },
         { type: 'transformation.recorded', entityId: { in: [...transformations] } },
         { type: { in: ['dispatch.sent', 'dispatch.received'] }, entityId: { in: dispatches } },
+        {
+          type: 'compliance_check.recorded',
+          entityId: { in: checks.map(({ id }) => id) },
+        },
       ],
     },
     include: withAnchor,
