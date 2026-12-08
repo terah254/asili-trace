@@ -1,7 +1,11 @@
 import {
+  complianceVerdictSchema,
   mirrorTopicMessageUrl,
   parseMirrorTopicMessage,
+  riskLevelLabels,
   verifyAnchoredEvent,
+  verifyVerdictSignature,
+  type ComplianceVerdict,
   type CheckName,
   type EventVerification,
   type FailureReason,
@@ -112,6 +116,7 @@ export function failureText(reason: FailureReason, config: VerifierConfig): stri
 
 /** For example "Delivery recorded" for delivery.recorded. */
 export const eventLabel = (type: string) => {
+  if (type === 'compliance_check.recorded') return 'Deforestation risk check';
   const words = type.replace(/[._]/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
@@ -123,3 +128,37 @@ export const kenyaTime = (iso: string) =>
     timeStyle: 'short',
     timeZone: 'Africa/Nairobi',
   }).format(new Date(iso))} (Kenya time)`;
+
+/** A deforestation risk check's signed verdict, read from its event (SPEC section 7.6). */
+export interface ComplianceRecord {
+  readonly verdict: ComplianceVerdict;
+  readonly signature: string;
+  readonly publicKey: string;
+  readonly label: string;
+  /** Made up by the agent's mock mode, for testing. */
+  readonly test: boolean;
+}
+
+export function complianceRecord(item: VerifiableEvent): ComplianceRecord | null {
+  if (item.event.type !== 'compliance_check.recorded') return null;
+  const data = (item.event.payload as { data?: Record<string, unknown> }).data ?? {};
+  const verdict = complianceVerdictSchema.safeParse(data.verdict);
+  if (
+    !verdict.success ||
+    typeof data.signature !== 'string' ||
+    typeof data.publicKey !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    verdict: verdict.data,
+    signature: data.signature,
+    publicKey: data.publicKey,
+    label: riskLevelLabels[verdict.data.risk_level],
+    test: verdict.data.tool.endsWith('-mock'),
+  };
+}
+
+/** Checks the agent's signature in the browser, with the public key in the record. */
+export const signatureValid = (record: ComplianceRecord) =>
+  verifyVerdictSignature(record.verdict, record.signature, record.publicKey);

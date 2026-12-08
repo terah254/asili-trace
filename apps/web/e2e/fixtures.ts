@@ -145,3 +145,46 @@ export function origin(): OriginSummary {
     anchoring: { network: 'testnet', events: 4, confirmed: 3 },
   };
 }
+
+/**
+ * A deforestation risk check that isn't anchored yet. Its verdict and signature are the test
+ * vector in packages/shared/test/compliance.test.ts, signed by a test key.
+ */
+export function complianceEvent(riskLevel: 'low' | 'high' = 'low'): VerifiableEvent {
+  const payload: EventPayload = {
+    v: 1,
+    id: '01939c5e-7a00-7000-8000-000000000005',
+    type: 'compliance_check.recorded',
+    at: '2026-12-08T09:00:01.000Z',
+    org,
+    entity: { type: 'compliance_check', id: '01939c5e-7a00-7000-8000-0000000000a5' },
+    actor: { user: '01939c5e-7a00-7000-8000-0000000000e0', device: null },
+    data: {
+      plotId: '0190a0b0-0000-7000-8000-000000000001',
+      source: 'whisp',
+      // Changing the risk level after signing must make the signature fail.
+      verdict: {
+        plot_id: '0190a0b0-0000-7000-8000-000000000001',
+        tool: 'whisp-mock',
+        tool_version: '1',
+        risk_level: riskLevel,
+        checked_at: '2026-12-08T09:00:00.000Z',
+        input_geometry_hash: 'ca7b2732ccbd237a244184a39d94551976be225b121f3d008a191e015a604af0',
+      },
+      verdictHash: 'c706072bf24e4fca53f468613765e5c18f2095a83423ef3443230de37f42dafb',
+      signature:
+        'uN8ULn4U7wP5KDxf729NVrVCtPKEyV/R0bNyIP47CDJKBMM/otOIDppYd8MbuluXBUYYlBGxyIMfV4MUlX23AA==',
+      publicKey: 'A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=',
+    },
+  };
+  return {
+    event: {
+      id: payload.id,
+      type: payload.type,
+      at: payload.at,
+      hash: hashEvent(payload).hash,
+      payload,
+    },
+    anchor: null,
+  };
+}

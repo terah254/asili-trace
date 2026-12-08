@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  complianceEvent,
   eventIds,
   lot,
   LOT_CODE,
@@ -115,4 +116,48 @@ test('the QR origin page shows where the lot came from, with no personal data', 
     'href',
     `/verify/lot/${LOT_CODE}`,
   );
+});
+
+// SPEC section 7.6: a risk check's signature is checked in the browser, and the page says it is a
+// risk assessment, never that anything is "EUDR compliant".
+test('shows a deforestation risk check, checks its signature, and says what it means', async ({
+  page,
+}) => {
+  const event = complianceEvent();
+  await serve(page, { [`verify/${event.event.id}`]: event });
+  await page.goto(`/verify/${event.event.id}`);
+
+  const section = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Deforestation risk check' }),
+  });
+  await expect(section).toContainText('Low risk');
+  await expect(section).toContainText('whisp-mock 1');
+  await expect(section).toContainText('✓ Signed by the compliance agent');
+  await expect(section).toContainText('Test result');
+  await expect(section).toContainText('not a statement that anything is EUDR compliant');
+});
+
+test('shows ✗ when a risk check was changed after it was signed', async ({ page }) => {
+  const event = complianceEvent('high');
+  await serve(page, { [`verify/${event.event.id}`]: event });
+  await page.goto(`/verify/${event.event.id}`);
+
+  const section = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Deforestation risk check' }),
+  });
+  await expect(section).toContainText('High risk');
+  await expect(section).toContainText('✗ The signature does not match');
+});
+
+test('lists risk checks in a lot’s history, with what they mean', async ({ page }) => {
+  const body = lot();
+  await serve(page, {
+    [`verify/lot/${LOT_CODE}`]: { ...body, events: [...body.events, complianceEvent()] },
+  });
+  await page.goto(`/verify/lot/${LOT_CODE}`);
+
+  await expect(page.locator('.history li').last()).toContainText(
+    'Deforestation risk check · Low risk (test result)',
+  );
+  await expect(page.getByText('The importer remains responsible')).toBeVisible();
 });

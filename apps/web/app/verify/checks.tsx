@@ -1,15 +1,22 @@
 'use client';
 
-import type { VerifiableEvent, VerifiableLot } from '@asili-trace/shared';
+import {
+  COMPLIANCE_DISCLAIMER,
+  type VerifiableEvent,
+  type VerifiableLot,
+} from '@asili-trace/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { VerifierConfig } from '../../lib/settings';
 import {
   CHECK_TITLES,
   checkEvents,
+  complianceRecord,
   eventLabel,
   failureText,
   kenyaTime,
+  signatureValid,
+  type ComplianceRecord,
   type EventStatus,
 } from '../../lib/verification';
 
@@ -187,6 +194,51 @@ function Details({ item }: { item: VerifiableEvent }) {
   );
 }
 
+/** A deforestation risk check: its result, whether the agent's signature holds, and what it means. */
+function ComplianceDetails({ record }: { record: ComplianceRecord }) {
+  const [valid, setValid] = useState<boolean | null>(null);
+  useEffect(() => {
+    let current = true;
+    void signatureValid(record).then((ok) => {
+      if (current) setValid(ok);
+    });
+    return () => {
+      current = false;
+    };
+  }, [record]);
+  const { verdict } = record;
+  return (
+    <section>
+      <h2>Deforestation risk check</h2>
+      <dl className="details">
+        <dt>Result</dt>
+        <dd>{record.label}</dd>
+        <dt>Tool</dt>
+        <dd>
+          {verdict.tool} {verdict.tool_version}
+        </dd>
+        <dt>Checked</dt>
+        <dd>{kenyaTime(verdict.checked_at)}</dd>
+        <dt>Signature</dt>
+        <dd className={valid === false ? 'fail' : undefined}>
+          {valid === null
+            ? 'Checking…'
+            : valid
+              ? '✓ Signed by the compliance agent. Your browser checked the signature.'
+              : '✗ The signature does not match the result, so it has been changed.'}
+        </dd>
+      </dl>
+      {record.test ? (
+        <p className="note">
+          <strong>Test result.</strong> This was made up by the agent’s test mode. It is not a real
+          assessment.
+        </p>
+      ) : null}
+      <p className="note">{COMPLIANCE_DISCLAIMER}</p>
+    </section>
+  );
+}
+
 /** The page for one record. */
 export function EventCheck({ eventId, config }: { eventId: string; config: VerifierConfig }) {
   const load = useCallback(async () => {
@@ -207,6 +259,7 @@ export function EventCheck({ eventId, config }: { eventId: string; config: Verif
     <>
       <Verdict {...verdict(status, config)} />
       <Checks item={item} status={status} config={config} />
+      {complianceRecord(item) ? <ComplianceDetails record={complianceRecord(item)!} /> : null}
       <Details item={item} />
       <button type="button" onClick={run}>
         Check again
@@ -264,6 +317,7 @@ export function LotCheck({ lot, config }: { lot: string; config: VerifierConfig 
   if (result.state === 'error')
     return <Verdict tone="wait" title="Can’t check" text={result.message} />;
   const { body, statuses } = result.value;
+  const risks = body.events.map(complianceRecord);
   return (
     <>
       <p className="lead">
@@ -279,12 +333,20 @@ export function LotCheck({ lot, config }: { lot: string; config: VerifierConfig 
             <li key={item.event.id} className={`history-${shown.tone}`}>
               <span aria-hidden="true">{SYMBOLS[shown.tone]} </span>
               <Link href={`/verify/${item.event.id}`}>{eventLabel(item.event.type)}</Link>
+              {risks[index] ? (
+                <span className="risk">
+                  {' '}
+                  · {risks[index].label}
+                  {risks[index].test ? ' (test result)' : ''}
+                </span>
+              ) : null}
               <span className="when"> · {kenyaTime(item.event.at)}</span>
               <span className="state"> · {shown.title}</span>
             </li>
           );
         })}
       </ol>
+      {risks.some(Boolean) ? <p className="note">{COMPLIANCE_DISCLAIMER}</p> : null}
       <button type="button" onClick={run}>
         Check again
       </button>
