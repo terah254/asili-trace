@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from pydantic import BaseModel
 
 from app import synthetic
+from app.compliance import Agent, CheckRequest, CheckResponse, agent_from_env
 from app.features import DeliveryFeatures
 from app.model import AnomalyModel, load, score, train
 
@@ -35,6 +36,9 @@ def load_model() -> AnomalyModel:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.model = load_model()
+    app.state.agent = agent_from_env()
+    if app.state.agent.problem:
+        log.warning("compliance agent not ready: %s", app.state.agent.problem)
     log.info("anomaly model %s loaded", app.state.model.version)
     yield
 
@@ -89,3 +93,23 @@ def anomaly_model(request: Request) -> dict[str, Any]:
     """Which model is in use, and how it was trained."""
     model: AnomalyModel = request.app.state.model
     return model.metadata
+
+
+@app.post("/compliance/check")
+def compliance_check(body: CheckRequest, request: Request) -> CheckResponse:
+    """Checks plots' deforestation risk and signs a verdict for each (SPEC section 7.6). A plot
+    that couldn't be checked gets a `not_run` status with the reason, and no verdict."""
+    agent: Agent = request.app.state.agent
+    return agent.check(body)
+
+
+@app.get("/compliance/agent")
+def compliance_agent(request: Request) -> dict[str, Any]:
+    """The agent's mode and public key, to check its signatures with."""
+    agent: Agent = request.app.state.agent
+    return {
+        "mode": agent.mode,
+        "publicKey": agent.key.public_base64() if agent.key else None,
+        "ready": agent.problem is None,
+        "problem": agent.problem,
+    }

@@ -8,7 +8,10 @@ WORKDIR /srv/ml
 FROM base AS deps
 COPY --from=uv /uv /usr/local/bin/uv
 COPY services/ml/pyproject.toml services/ml/uv.lock ./
-RUN uv sync --locked --no-dev
+# WHISP=1 adds openforis-whisp, for WHISP_MODE=package. It's large, so it's off by default.
+ARG WHISP=0
+RUN if [ "$WHISP" = 1 ]; then uv sync --locked --no-dev --extra whisp; \
+  else uv sync --locked --no-dev; fi
 
 # Lint and tests: docker build -f infra/docker/ml.Dockerfile --target test .
 FROM deps AS test
@@ -19,6 +22,11 @@ RUN uv run --locked ruff check . \
   && uv run --locked pytest
 
 FROM base AS runtime
+ARG WHISP=0
+# Whisp's raster library needs the expat XML library, which the slim image leaves out.
+RUN if [ "$WHISP" = 1 ]; then apt-get update \
+  && apt-get install -y --no-install-recommends libexpat1 \
+  && rm -rf /var/lib/apt/lists/*; fi
 RUN useradd --system --no-create-home app
 COPY --from=deps /srv/ml/.venv ./.venv
 COPY services/ml/app ./app

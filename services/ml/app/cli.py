@@ -8,6 +8,8 @@
       Precision and recall on a labelled CSV (label 1 marks an outlier).
   python -m app.cli build-default --out DIR
       Saves the default synthetic model. The Docker image does this when it's built.
+  python -m app.cli agent-key
+      Prints a new Ed25519 signing key for the compliance agent, and its public key.
 
 A CSV has one column per feature (see app/features.py) plus hourOfDay. An empty cell is a missing
 value. `label` and `kind` columns are optional, and training ignores them.
@@ -25,6 +27,7 @@ from typing import Any
 from app import synthetic
 from app.features import FEATURE_NAMES
 from app.model import evaluate, load, save, train
+from app.signing import AgentKey
 
 COLUMNS = (*FEATURE_NAMES, "hourOfDay")
 DEFAULT_THRESHOLD = 0.55
@@ -72,7 +75,15 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     build = commands.add_parser("build-default")
     build.add_argument("--out", type=Path, required=True)
+    commands.add_parser("agent-key")
     args = parser.parse_args(argv)
+
+    if args.command == "agent-key":
+        key = AgentKey.generate()
+        print("# Put the first line in the ML service's .env. Keep it secret.")
+        print(f"AGENT_SIGNING_KEY={key.private_base64()}")
+        print(f"# Public key, to check the agent's signatures: {key.public_base64()}")
+        return 0
 
     if args.command == "generate":
         args.out.mkdir(parents=True, exist_ok=True)
