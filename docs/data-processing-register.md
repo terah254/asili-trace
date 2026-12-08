@@ -59,6 +59,24 @@ Since Milestone 5, a model scores every delivery for how unusual it is ([anomaly
 - **It can be wrong.** It's only trained on made-up data so far, and on that it flagged about 1% of ordinary deliveries.
 - `TODO(confirm-with-partner)`: confirm with the adviser that flags reviewed by staff aren't decisions made only by automated means, and how farmers are told that deliveries are scored.
 
+## Deforestation risk checks
+
+Since Milestone 6, a cooperative manager or an auditor can check plots' deforestation risk with Whisp ([compliance.md](compliance.md)).
+
+- **What is sent:** the API sends the ML service each plot's ID, crop and exact geometry, rounded to 6 decimal places. Never the farmer's name or any other detail.
+- **Google Earth Engine:** with `WHISP_MODE=package`, the ML service sends the geometries to Google Earth Engine, a Google service, to run Whisp. They leave Kenya. `TODO(confirm-with-partner)`: agree this with the cooperatives and the adviser before using real plots. Whisp's "local" mode, which downloads map data instead and adds decoy shapes, would send less. The test mode, `mock`, sends nothing anywhere.
+- **What is kept:** the result, the risk level, the checked geometry, the salt and the signed verdict, in `compliance_check`.
+- **What is public:** each check is an event with the plot ID, risk level and signed verdict. Its geometry hash is salted, and the salt isn't in the event, so the event says nothing about where the plot is.
+- **What it means:** a risk level is one input to the importer's due diligence, not a decision about the farmer. A "high risk" or "more information needed" result raises a flag for staff to check. It never blocks anything.
+
+## EUDR exports and evidence packs
+
+Since Milestone 6, a lot's plots can be exported as an EUDR GeoJSON file, alone or in an evidence pack ([compliance.md](compliance.md#the-evidence-pack)).
+
+- **What's in them:** each plot's exact location, area, capture method and GPS accuracy, the lot's deliveries (with plot IDs, weights and dates), risk checks, flags with their explanations, and record IDs. No names, phone numbers, national IDs or member numbers.
+- **Who can get them:** admins, auditors of an organisation the lot is shared with (such as the importer it was sent to), and a cooperative's manager when every plot is their cooperative's. This is how exact locations reach importers, as SPEC section 6 allows. Processors and exporters can't.
+- **After that:** the importer sends the GeoJSON to the EU's information system with its due diligence statement. What happens there is the importer's responsibility.
+
 ## Public verification
 
 Since Milestone 4, anyone can check a record against Hedera without an account (SPEC section 7.3). The browser must hash a record's exact payload, so `GET /verify` and the public web pages return payloads in full ([verification.md](verification.md)).
@@ -90,15 +108,17 @@ The field app keeps a copy of its cooperative's farmer list on each clerk's phon
 | Farmers, consent, plots, exact locations, deliveries | Clerks and managers in that cooperative, and all admins                                                                                |
 | Anomaly scores and quality tests on deliveries       | Clerks and managers in that cooperative, and all admins. Quality tests on a lot: organisations that made, held or received it          |
 | Staff accounts and registered phones                 | Managers in that organisation, and all admins                                                                                          |
+| Deforestation risk checks                            | Clerks and managers in the plot's cooperative, and all admins. Also in evidence packs                                                  |
+| EUDR GeoJSON files and evidence packs                | Admins, auditors of organisations a lot is shared with, and cooperative managers whose cooperative owns every plot in it               |
 | Lots, flags and EPCIS histories                      | Organisations that made, held or received the lot, and all admins. They contain record IDs but no names, contact details or locations  |
 | A farmer's own deliveries and consent                | The farmer, by USSD, from a phone registered to them                                                                                   |
 | Event payloads, with their proofs                    | Anyone with an event ID or a lot code, through `GET /verify` and the public web pages. See [Public verification](#public-verification) |
 | Audit log and consent text                           | Nobody. There are no endpoints for these yet                                                                                           |
 
-- **Other roles:** processors and exporters only see lots, not farmers. Auditors and importers can't see anything yet.
+- **Other roles:** processors and exporters only see lots, not farmers or locations. Auditors see lots shared with their organisation, and can download their plots' locations in the EUDR export and evidence pack (see [EUDR exports and evidence packs](#eudr-exports-and-evidence-packs)).
 - **Other cooperatives:** the API returns the same "not found" error for another cooperative's record as for one that doesn't exist. A duplicate or overlap flag may come from a record in another cooperative. It doesn't name the record or cooperative, but it does show that a match exists somewhere. Partners must agree to this before the pilot.
 - **Database access:** anyone with direct access to the database can read everything that isn't encrypted or hashed, including exact locations.
-- **Other companies:** since Milestone 3, Africa's Talking receives phone numbers and message contents (see [SMS and USSD](#sms-and-ussd)). Since Milestone 4, Hedera receives Merkle roots and non-personal batch details, which stay public for good. Nothing personal goes to Hedera or any other blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding M-Pesa or Whisp.
+- **Other companies:** since Milestone 3, Africa's Talking receives phone numbers and message contents (see [SMS and USSD](#sms-and-ussd)). Since Milestone 4, Hedera receives Merkle roots and non-personal batch details, which stay public for good. Nothing personal goes to Hedera or any other blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding M-Pesa. Since Milestone 6, Google Earth Engine can receive plot geometries (see [Deforestation risk checks](#deforestation-risk-checks)).
 
 ## Security measures
 

@@ -2,12 +2,68 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 6 (8 December 2026)
+
+### Packages and tools
+
+1. **`cryptography` 51.0.1 and `rfc8785` 0.1.4** sign verdicts in the ML service. `rfc8785` is Trail of Bits' small, pure-Python RFC 8785 library, and its last release was in September 2024. Python and TypeScript tests share one signed test vector, so a difference between the two canonical forms would fail both.
+2. **`openforis-whisp` 3.0.0a25 is a pre-release**, the newest version on PyPI. It's pinned in `uv.lock` as the optional `whisp` extra, which adds about 70 packages to the lock file. Only `WHISP_INSTALL=1` builds install it, and that image is about 1.2 GB. Whisp's raster library needs the `libexpat1` system package, which the slim Python image leaves out, so those builds install it.
+3. **`fflate` 0.8.3, not 0.8.4.** 0.8.4 came out on 7 December, so it's inside pnpm's one-day release-age rule. 0.8.3 builds the ZIP files.
+4. **`pdf-lib` 1.17.1** draws the one-page PDF. Its last release was in 2021, but it's widely used, MIT-licensed, has no install scripts, and needs no native code. It brings `pako` 1.0.11, `tslib` 1.14.1 and two `@pdf-lib` packages.
+5. **Ed25519 signatures are checked with WebCrypto**, which browsers and Node.js 24 both have, so `packages/shared` needs no new library.
+
+### The compliance agent
+
+6. **The API sends the geometries to the agent.** The spec says the agent "reads their geometries from the API". The ML service has no database and no account, and giving it one would let it read every plot's location. Sending only the plots being checked keeps the ML service without access, and calls only go one way.
+7. **The agent checks the exact shape that's exported.** It gets each plot's geometry as the EUDR GeoJSON file writes it, so a verdict covers the same shape the importer receives, and the tests check that.
+8. **The geometry hash is salted.** Verdicts are in public events. A point rounded to 6 decimal places, in a known county, is few enough guesses to hash them all. So `input_geometry_hash` is the SHA-256 of `{"geometry", "salt"}`, with 16 random bytes of salt. The salt is only in the database and the evidence pack, where the importer can check it.
+9. **The API checks each verdict before saving it**: the plot, the geometry hash, the verdict hash and the signature. It saves the public key used with each check. It trusts the key the agent reports, because the agent and the API are deployed together. Milestone 8's security review should decide whether to fix the key in the API's settings.
+10. **Whisp's column is `risk_pcrop`**, in lower case, not `Risk_PCrop` as the spec has it. This is confirmed in the installed package's `risk.py`. Its values are `low`, `more_info_needed` and `high`, which match the spec's risk levels.
+11. **Macadamia also uses the perennial-crop risk**, because it's a tree crop. `TODO(confirm-with-partner)`.
+12. **Whisp runs with its defaults:** its standard thresholds and processing mode, and no national datasets, because 3.0.0a25 has none for Kenya. Its "local" mode, which sends Earth Engine less, isn't used. `TODO(confirm-with-partner)`: confirm the settings with the Whisp team before real use.
+13. **"Not run" is never saved.** A missing or invalid key, an unknown mode, Whisp not being installed, a missing Earth Engine project, a failed sign-in, a Whisp error or a missing result each give the plot a "not run" status with a reason. Nothing is saved, so a check in the database is always a real result.
+14. **Mock mode is labelled everywhere.** Its tool is `whisp-mock`, its result says it's made up, and the verify page says "Test result".
+15. **High risk raises a high flag, and "more information needed" a medium one.** The spec doesn't ask for flags, but they put risky plots in front of staff and into the evidence pack with their explanations. Nothing is blocked. `TODO(confirm-with-partner)`: decide whether a high-risk plot should keep its crop out of export lots.
+16. **Checks run while the request waits**, up to 200 plots per request and 50 per call to the agent, with a five-minute limit. A lot's plots are only checked again when asked. A queue can come later if lots are much larger.
+17. **Who checks:** a cooperative's manager for its plots, and auditors for lots shared with them. Admins can't, because they don't record data (Milestone 1).
+18. **`source` is always `whisp`.** The spec's `manual` source is in the database for later.
+
+### The EUDR GeoJSON file
+
+19. **Coordinates are written with exactly 6 decimal places**, such as `36.500000`. The spec asks for at least 6, and the EUDR system cuts them to 6, so sending more would be wasted and could make a valid shape invalid. Positions that rounding makes the same are removed.
+20. **Holes are dropped.** The EUDR system refuses them. The outer boundary covers more land than the plot, which is the cautious direction, and `plots.csv` says so. Splitting into two half-doughnuts, as the EC suggests, could come later.
+21. **A polygon that rounding spoils becomes a point**, with its area, if it's 4 ha or less. A larger one can't be exported, and the API says it needs mapping again.
+22. **Polygons are kept for small plots.** The EC asks for data that is as detailed as possible, and only suggests points for small plots to save space. If a file would be over 25 MB, the API refuses it rather than changing shapes. 25 MB is read as 25,000,000 bytes, the stricter reading.
+23. **Properties:**
+    - `ProducerCountry` is `KE`.
+    - `ProductionPlace` is the plot ID.
+    - `Area` is only set for points that stand in for a polygon. A point plot's area isn't known, so the EUDR system assumes 4 ha.
+    - `ProducerName` is left out, because it's a person's name and is optional.
+24. **The GeoJSON file is refused if it would leave a plot out.** The evidence pack is still made, and says what's missing.
+
+### Access and the evidence pack
+
+25. **Who can see the plots' locations through a lot:** admins, auditors of an organisation the lot is shared with, and a cooperative's manager when every plot is their cooperative's. Processors and exporters can't, as SPEC section 6 says. An importer gets access by having an auditor account, and the exporter dispatching the lot to it. `TODO(confirm-with-partner)`: exporters often prepare this information, so decide whether they should have access.
+26. **The genealogy is in two forms:** a plain `genealogy.json` and the EPCIS document. Deliveries in them name plots, never farmers.
+27. **Flags on lots, deliveries and plots are included.** Flags on farmers, such as duplicate phone numbers, are about people, so they're left out.
+28. **The PDF is A4 in Helvetica**, so it only uses plain ASCII text.
+29. **Links use `PUBLIC_WEB_URL`.** Docker Compose sets it to the local web app. Without it, links are paths.
+
+### Tests
+
+30. **The acceptance checks:**
+    - **GeoJSON validates:** the integration tests run `validateEudrGeoJson` on every export and ask PostGIS whether each geometry is valid. They also check 6 decimal places and polygons for plots over 4 ha.
+    - **The signature verifies with the public key:** tested in Python, in TypeScript, in the API, in the evidence pack and in the browser.
+    - **Mock mode runs in CI:** the Python tests run the agent in mock mode.
+31. **The API tests use a fake agent that signs real verdicts**, so every check the API makes runs for real. Changed signatures, shapes, plots, results and hashes are all refused.
+32. **Whisp itself is tested with a stand-in module**, because a real run needs a Google Cloud project. A build with Whisp installed was run without credentials, and the agent reported "Could not sign in to Google Earth Engine", as it should.
+
 ## Milestone 5 (5 December 2026)
 
 ### Packages and tools
 
 1. **scikit-learn 1.9.1 and numpy 2.5.5.** scikit-learn 1.9 also brings scipy 1.18.1, joblib, threadpoolctl and `narwhals`, all pinned in `uv.lock`.
-2. **No pandas yet.** The spec lists it for the ML service, but numpy and Python's `csv` module are enough here. It can be added when Milestone 6's Whisp adapter needs it.
+2. **No pandas yet.** The spec lists it for the ML service, but numpy and Python's `csv` module are enough here. Whisp brings it in Milestone 6, but only in images built with Whisp.
 
 ### Anomaly model
 

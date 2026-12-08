@@ -12,42 +12,42 @@ This page describes the database as of Milestone 5. The tables are defined in [s
 
 ## Tables
 
-| Table             | What it holds                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `organisation`    | Cooperatives, processors, exporters and importers                                                                         |
-| `user`            | Staff accounts and roles. Clerks have a PIN hash. Everyone else has an email and password hash                            |
-| `device`          | A clerk's registered phone, with a hash of its secret                                                                     |
-| `session`         | One sign-in, with a fixed end date                                                                                        |
-| `refresh_token`   | Refresh token hashes, and when each one was used                                                                          |
-| `farmer`          | Encrypted name, phone and national ID. Phone and ID also have HMACs, for finding duplicates. Preferred language for SMS   |
-| `consent_text`    | The exact wording of each consent version. Append-only                                                                    |
-| `consent`         | Each time a farmer gave consent, and any withdrawal                                                                       |
-| `plot`            | Location, area calculated by PostGIS, how it was captured, status and flags                                               |
-| `delivery`        | A farmer's crop handed to a clerk, with an 8-digit receipt code and the status of its receipt SMS                         |
-| `lot`             | Product kept together, such as a day's coffee cherry. Made by one organisation and held by one at a time                  |
-| `lot_input`       | What went into a lot: a whole delivery, or a weight taken from another lot                                                |
-| `transformation`  | Processing, such as pulping or cracking, with its input and output lots (`transformation_input`, `transformation_output`) |
-| `dispatch`        | A lot sent to another organisation, and what arrived                                                                      |
-| `sms_message`     | SMS waiting to be sent or already sent, with Africa's Talking's message ID and status                                     |
-| `flag`            | Problems found by the checks. Staff with access to a lot can explain or resolve its flags                                 |
-| `event`           | The payload and hash for each change. Append-only, except that it joins one anchoring batch, once                         |
-| `anchor_topic`    | One Hedera topic per organisation and network, and one for platform events. Never changes                                 |
-| `anchor_batch`    | A batch of events: its Merkle root, the message posted to Hedera, and Hedera's transaction, sequence number and time      |
-| `event_proof`     | Each anchored event's position in its batch's Merkle tree, and its proof. Append-only                                     |
-| `audit_log`       | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it  |
-| `config`          | Settings a partner must confirm. Every value is currently a placeholder                                                   |
-| `idempotency_key` | Keys the field app used to make retries safe, and the record each one created. Never the response itself                  |
-| `quality_test`    | A quality test on a delivery or a lot, whether it passed, and the pass mark used. Append-only                             |
-| `anomaly_score`   | A delivery's anomaly score, the model version that made it, its reasons and the features it was given. One per delivery   |
+| Table              | What it holds                                                                                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `organisation`     | Cooperatives, processors, exporters and importers                                                                                                                                 |
+| `user`             | Staff accounts and roles. Clerks have a PIN hash. Everyone else has an email and password hash                                                                                    |
+| `device`           | A clerk's registered phone, with a hash of its secret                                                                                                                             |
+| `session`          | One sign-in, with a fixed end date                                                                                                                                                |
+| `refresh_token`    | Refresh token hashes, and when each one was used                                                                                                                                  |
+| `farmer`           | Encrypted name, phone and national ID. Phone and ID also have HMACs, for finding duplicates. Preferred language for SMS                                                           |
+| `consent_text`     | The exact wording of each consent version. Append-only                                                                                                                            |
+| `consent`          | Each time a farmer gave consent, and any withdrawal                                                                                                                               |
+| `plot`             | Location, area calculated by PostGIS, how it was captured, status and flags                                                                                                       |
+| `delivery`         | A farmer's crop handed to a clerk, with an 8-digit receipt code and the status of its receipt SMS                                                                                 |
+| `lot`              | Product kept together, such as a day's coffee cherry. Made by one organisation and held by one at a time                                                                          |
+| `lot_input`        | What went into a lot: a whole delivery, or a weight taken from another lot                                                                                                        |
+| `transformation`   | Processing, such as pulping or cracking, with its input and output lots (`transformation_input`, `transformation_output`)                                                         |
+| `dispatch`         | A lot sent to another organisation, and what arrived                                                                                                                              |
+| `sms_message`      | SMS waiting to be sent or already sent, with Africa's Talking's message ID and status                                                                                             |
+| `flag`             | Problems found by the checks. Staff with access to a lot can explain or resolve its flags                                                                                         |
+| `event`            | The payload and hash for each change. Append-only, except that it joins one anchoring batch, once                                                                                 |
+| `anchor_topic`     | One Hedera topic per organisation and network, and one for platform events. Never changes                                                                                         |
+| `anchor_batch`     | A batch of events: its Merkle root, the message posted to Hedera, and Hedera's transaction, sequence number and time                                                              |
+| `event_proof`      | Each anchored event's position in its batch's Merkle tree, and its proof. Append-only                                                                                             |
+| `audit_log`        | Who did what and when, with hashes of the record before and after. Append-only, with no foreign keys that could block it                                                          |
+| `config`           | Settings a partner must confirm. Every value is currently a placeholder                                                                                                           |
+| `idempotency_key`  | Keys the field app used to make retries safe, and the record each one created. Never the response itself                                                                          |
+| `quality_test`     | A quality test on a delivery or a lot, whether it passed, and the pass mark used. Append-only                                                                                     |
+| `anomaly_score`    | A delivery's anomaly score, the model version that made it, its reasons and the features it was given. One per delivery                                                           |
+| `compliance_check` | A plot's deforestation risk check: the tool's output, the risk level, the checked geometry and salt, and the agent's signed verdict. Append-only ([compliance.md](compliance.md)) |
 
 Every event and audit entry that belongs to an organisation stores its ID. Admins don't have to belong to an organisation. If an admin doesn't, events about that admin's account don't either.
 
 The other tables in SPEC section 5 will be added by the milestone that first uses them:
 
-| Milestone | Tables             |
-| --------- | ------------------ |
-| M6        | `compliance_check` |
-| M7        | `payment`          |
+| Milestone | Tables    |
+| --------- | --------- |
+| M7        | `payment` |
 
 ## Records from the field app
 
@@ -70,7 +70,7 @@ Keys are never deleted yet. Milestone 8 should remove old ones.
 The API checks these rules first and returns clear errors. The database is the backstop.
 
 - **Consent:** triggers refuse a plot or delivery if the farmer has no active consent. They lock the consent record, so a withdrawal either waits for the new record or prevents it. A farmer can only have one active consent.
-- **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text`, `event`, `anchor_topic`, `event_proof`, `quality_test` and `anomaly_score`. The only exception is adding an event to its anchoring batch, once, and only a batch on its own organisation's topic.
+- **Append-only:** triggers refuse updates, deletes and truncation on `audit_log`, `consent_text`, `event`, `anchor_topic`, `event_proof`, `quality_test`, `anomaly_score` and `compliance_check`. The only exception is adding an event to its anchoring batch, once, and only a batch on its own organisation's topic.
 - **Anchor batches:** a batch's contents (root, size, times, message and topic) never change, and once it's confirmed nothing does. When the transaction that makes it commits, it must hold exactly its number of events, each with a proof.
 - **Accounts:** everyone except admins must belong to an organisation. Clerks have a PIN and no email or password. Everyone else has an email and password and no PIN. Emails are always lowercase.
 - **Plots:** the location must be valid and match how it was captured: a point with no area, or a polygon with an area. A plot with a mocked location must have the status `rejected`.

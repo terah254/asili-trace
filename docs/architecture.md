@@ -6,15 +6,15 @@ This page separates what exists today (Milestone 5) from what [SPEC.md](../SPEC.
 
 Docker Compose runs four services. A fifth, `migrate`, applies database migrations and then exits. The API only starts if the migrations succeed.
 
-| Service   | Technology              | What it does now                                                                               | Port on your computer |
-| --------- | ----------------------- | ---------------------------------------------------------------------------------------------- | --------------------- |
-| `api`     | Node.js 24, Fastify     | The REST API, the SMS, anchoring and anomaly-scoring workers, and Africa's Talking's callbacks | 4000                  |
-| `migrate` | Prisma 7                | Applies database migrations, then exits                                                        | None                  |
-| `web`     | Next.js App Router      | Public pages that check records against Hedera in the browser, and the QR origin page          | 3000                  |
-| `ml`      | Python 3.12, FastAPI    | Scores deliveries with the anomaly model (`POST /anomaly/score`)                               | 8100                  |
-| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps                           | 5440                  |
+| Service   | Technology              | What it does now                                                                                                          | Port on your computer |
+| --------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `api`     | Node.js 24, Fastify     | The REST API, the SMS, anchoring and anomaly-scoring workers, and Africa's Talking's callbacks                            | 4000                  |
+| `migrate` | Prisma 7                | Applies database migrations, then exits                                                                                   | None                  |
+| `web`     | Next.js App Router      | Public pages that check records against Hedera in the browser, and the QR origin page                                     | 3000                  |
+| `ml`      | Python 3.12, FastAPI    | Scores deliveries with the anomaly model, and runs the compliance agent, which checks plots with Whisp and signs verdicts | 8100                  |
+| `db`      | PostgreSQL 16 + PostGIS | Stores the API's data, calculates plot areas and checks for overlaps                                                      | 5440                  |
 
-Only the API and `migrate` use the database. The web app reads public records from the API through its own server. The API calls the ML service to score deliveries. The ML service has no database and doesn't call the API. The API talks to two outside services: Africa's Talking, for SMS and USSD (see [SMS and USSD](#sms-and-ussd)), and Hedera, where it anchors events (see [Anchoring on Hedera](#anchoring-on-hedera)). Visitors' browsers also read Hedera's public mirror node directly.
+Only the API and `migrate` use the database. The web app reads public records from the API through its own server. The API calls the ML service to score deliveries and check plots. The ML service has no database and doesn't call the API. With `WHISP_MODE=package`, it sends plot geometries to Google Earth Engine (see [Compliance checks](#compliance-checks-and-exports)). The API talks to two outside services: Africa's Talking, for SMS and USSD (see [SMS and USSD](#sms-and-ussd)), and Hedera, where it anchors events (see [Anchoring on Hedera](#anchoring-on-hedera)). Visitors' browsers also read Hedera's public mirror node directly.
 
 The **field app** (`apps/field`) is an Android app for clerks, built with Expo SDK 58. It isn't part of Docker Compose. It works offline, keeps an encrypted copy of what clerks need, and sends their work to the API when the phone has a connection. See [its README](../apps/field/README.md). The tables, event format and checks are described in [data-model.md](data-model.md), and personal data is described in [data-processing-register.md](data-processing-register.md).
 
@@ -44,30 +44,34 @@ Unexpected errors return a general message. Database errors are only logged by t
 
 ### Endpoints
 
-| Endpoint                                                                             | Who can use it                                                        |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `GET /health`, `GET /ready`                                                          | Anyone                                                                |
-| `POST /auth/login`, `/auth/device-login`, `/auth/refresh`, `/auth/logout`            | Anyone, with a lower rate limit                                       |
-| `GET`, `POST /organisations`                                                         | Admins                                                                |
-| `GET`, `POST /users`; `POST /users/:id/deactivate`                                   | Admins; managers for clerks in their cooperative                      |
-| `GET`, `POST /devices`; `POST /devices/:id/revoke`                                   | Admins; managers in their cooperative                                 |
-| `GET /farmers`, `GET /farmers/:id`                                                   | The cooperative's staff and admins                                    |
-| `POST /farmers`, `PATCH /farmers/:id`                                                | The cooperative's staff                                               |
-| `POST /farmers/:id/consents`, `/farmers/:id/consents/withdraw`                       | The cooperative's staff                                               |
-| `GET /farmers/:id/plots`, `/farmers/:id/deliveries`, `/plots/:id`, `/deliveries/:id` | The cooperative's staff and admins                                    |
-| `POST /farmers/:id/plots`, `POST /deliveries`                                        | The cooperative's staff                                               |
-| `GET /plots` (no exact locations), `GET /consent-texts`                              | The cooperative's staff and admins                                    |
-| `GET /me`                                                                            | Anyone signed in                                                      |
-| `GET /lots`, `/lots/:id`, `/lots/:id/epcis`, `/dispatches`, `/flags`, `/config`      | Managers, processors, exporters and admins                            |
-| `POST /lots`, `/lots/:id/inputs`, `/lots/:id/close`, `/lots/:id/dispatch`            | Managers, processors and exporters                                    |
-| `POST /transformations`, `/dispatches/:id/receive`                                   | Managers, processors and exporters                                    |
-| `POST /flags/:id/explain`, `/flags/:id/resolve`                                      | Managers, processors and exporters                                    |
-| `PUT /config/:key`                                                                   | Admins                                                                |
-| `POST /webhooks/africastalking/:secret/ussd`, `.../sms-delivery`                     | Africa's Talking, with the secret in the address                      |
-| `GET /verify/:id`, `/verify/lot/:lot`, `/origin/:lot`                                | Anyone, without signing in                                            |
-| `GET /anchoring/status`                                                              | Managers, processors, exporters and admins                            |
-| `POST`, `GET /deliveries/:id/quality-tests`                                          | The cooperative's staff; admins can also read                         |
-| `POST`, `GET /lots/:id/quality-tests`                                                | Managers, processors and exporters with the lot; admins can also read |
+| Endpoint                                                                             | Who can use it                                                                                |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `GET /health`, `GET /ready`                                                          | Anyone                                                                                        |
+| `POST /auth/login`, `/auth/device-login`, `/auth/refresh`, `/auth/logout`            | Anyone, with a lower rate limit                                                               |
+| `GET`, `POST /organisations`                                                         | Admins                                                                                        |
+| `GET`, `POST /users`; `POST /users/:id/deactivate`                                   | Admins; managers for clerks in their cooperative                                              |
+| `GET`, `POST /devices`; `POST /devices/:id/revoke`                                   | Admins; managers in their cooperative                                                         |
+| `GET /farmers`, `GET /farmers/:id`                                                   | The cooperative's staff and admins                                                            |
+| `POST /farmers`, `PATCH /farmers/:id`                                                | The cooperative's staff                                                                       |
+| `POST /farmers/:id/consents`, `/farmers/:id/consents/withdraw`                       | The cooperative's staff                                                                       |
+| `GET /farmers/:id/plots`, `/farmers/:id/deliveries`, `/plots/:id`, `/deliveries/:id` | The cooperative's staff and admins                                                            |
+| `POST /farmers/:id/plots`, `POST /deliveries`                                        | The cooperative's staff                                                                       |
+| `GET /plots` (no exact locations), `GET /consent-texts`                              | The cooperative's staff and admins                                                            |
+| `GET /me`                                                                            | Anyone signed in                                                                              |
+| `GET /lots`, `/lots/:id`, `/lots/:id/epcis`, `/dispatches`, `/flags`, `/config`      | Managers, processors, exporters and admins                                                    |
+| `POST /lots`, `/lots/:id/inputs`, `/lots/:id/close`, `/lots/:id/dispatch`            | Managers, processors and exporters                                                            |
+| `POST /transformations`, `/dispatches/:id/receive`                                   | Managers, processors and exporters                                                            |
+| `POST /flags/:id/explain`, `/flags/:id/resolve`                                      | Managers, processors and exporters                                                            |
+| `PUT /config/:key`                                                                   | Admins                                                                                        |
+| `POST /webhooks/africastalking/:secret/ussd`, `.../sms-delivery`                     | Africa's Talking, with the secret in the address                                              |
+| `GET /verify/:id`, `/verify/lot/:lot`, `/origin/:lot`                                | Anyone, without signing in                                                                    |
+| `GET /anchoring/status`                                                              | Managers, processors, exporters and admins                                                    |
+| `POST`, `GET /deliveries/:id/quality-tests`                                          | The cooperative's staff; admins can also read                                                 |
+| `POST`, `GET /lots/:id/quality-tests`                                                | Managers, processors and exporters with the lot; admins can also read                         |
+| `POST /plots/:id/compliance-checks`                                                  | The plot's cooperative manager                                                                |
+| `GET /plots/:id/compliance-checks`                                                   | The cooperative's staff and admins                                                            |
+| `POST /lots/:id/compliance-checks`                                                   | Auditors the lot is shared with; managers whose cooperative owns every plot in it             |
+| `GET /lots/:id/eudr-geojson`, `/lots/:id/evidence-pack`                              | Admins, auditors the lot is shared with, and managers whose cooperative owns every plot in it |
 
 "Staff" means clerks and managers. Managers can list all the users in their cooperative, but can only add or deactivate clerks. Most lists accept `limit` (up to 100) and `after` (the last ID on the previous page). A farmer's plots are returned in one list.
 
@@ -134,10 +138,28 @@ The API sends each new delivery to the ML service for an anomaly score (SPEC sec
 
 The ML service has no sign-in. Docker Compose only publishes it on `localhost`, and it must never be reachable from the internet.
 
+### Compliance checks and exports
+
+The ML service's compliance agent checks plots' deforestation risk with Whisp, and signs a verdict for each (SPEC section 7.6). The API can export an export lot's plots as an EUDR GeoJSON file, alone or in an evidence pack (SPEC section 7.7). [compliance.md](compliance.md) explains both.
+
+| Setting                    | Where | What it's for                                                                          |
+| -------------------------- | ----- | -------------------------------------------------------------------------------------- |
+| `WHISP_MODE`               | ml    | `mock` (made-up test results, the default) or `package` (Whisp on Google Earth Engine) |
+| `GEE_PROJECT_ID`           | ml    | Earth Engine's Google Cloud project                                                    |
+| `GEE_SERVICE_ACCOUNT_FILE` | ml    | A service account key file inside the container, optional                              |
+| `AGENT_SIGNING_KEY`        | ml    | The agent's Ed25519 key. It checks nothing without one                                 |
+| `WHISP_INSTALL`            | build | `1` builds the `ml` image with Whisp                                                   |
+| `PUBLIC_WEB_URL`           | api   | The web app's address, for links in evidence packs                                     |
+
+- **What the API sends:** plot IDs, crops and geometries, exactly as the GeoJSON export writes them. No names.
+- **What it checks:** each verdict's plot, geometry hash, verdict hash and Ed25519 signature, before saving it in `compliance_check` with a `compliance_check.recorded` event. A high risk or "more information needed" result raises a flag. Nothing is blocked.
+- **Failures:** a plot that couldn't be checked is returned as "not run", with the reason, and nothing is saved.
+- **Wording:** pages and files call a result a risk assessment, never "EUDR compliant".
+
 ### Health, builds and tests
 
 - **Health and readiness:** `/health` only means that a service can answer requests. The API's `/ready` also checks the database, PostGIS and a migrated table. It's kept separate so a database problem doesn't make the API look as if it has crashed.
-- **Shared code:** `packages/shared` holds the request schemas, RFC 8785 code, hashing, Merkle trees and the verification checks, so the API and the browser use the same code. It's compiled before the API uses it. Tests use its source directly, so they don't need a build.
+- **Shared code:** `packages/shared` holds the request schemas, RFC 8785 code, hashing, Merkle trees, the verification checks, verdict signature checks and the EUDR GeoJSON format and validator, so the API and the browser use the same code. It's compiled before the API uses it. Tests use its source directly, so they don't need a build.
 - **Prisma client:** created from `schema.prisma` before builds, type checks and tests. It isn't committed. Prisma isn't used for locations or row locks, which use parameterised SQL.
 - **Configuration:** the API checks its environment variables when it starts. If any are invalid, it stops and names them without showing their values. It also refuses to use the same key for two purposes.
 - **Containers:** base images are pinned by digest. Every container, including the database, runs as a non-root user. The Node.js images don't include npm, Corepack or Yarn. All published ports are limited to localhost. [Decisions](decisions.md#docker-images-2-december-2026) lists the image scan results and the findings that remain.
@@ -148,11 +170,10 @@ This is a local development and CI setup, not a production deployment. Rate limi
 
 ## What's planned
 
-| Milestone | Main additions                                         |
-| --------- | ------------------------------------------------------ |
-| M6        | Whisp compliance agent, EUDR GeoJSON and evidence pack |
-| M7        | M-Pesa payment matching, dashboards and metrics        |
-| M8        | Security hardening, backups and pilot readiness        |
+| Milestone | Main additions                                  |
+| --------- | ----------------------------------------------- |
+| M7        | M-Pesa payment matching, dashboards and metrics |
+| M8        | Security hardening, backups and pilot readiness |
 
 ## Rules for every milestone
 
