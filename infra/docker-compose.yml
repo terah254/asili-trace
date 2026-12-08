@@ -73,6 +73,8 @@ services:
       # The ml service scores deliveries. If it isn't running, the API tries again later.
       ML_URL: ${ML_URL:-http://ml:8000}
       ANOMALY_WORKER_INTERVAL_SECONDS: ${ANOMALY_WORKER_INTERVAL_SECONDS:-30}
+      # The web app's address, for the verification links in evidence packs.
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:${WEB_HOST_PORT:-3000}}
     depends_on:
       db:
         condition: service_healthy
@@ -121,6 +123,15 @@ services:
       context: .
       dockerfile: infra/docker/ml.Dockerfile
       target: runtime
+      args:
+        # 1 installs Whisp, for WHISP_MODE=package. It's large, so it's left out by default.
+        WHISP: ${WHISP_INSTALL:-0}
+    environment:
+      # The compliance agent (docs/compliance.md). Without a signing key it checks nothing.
+      WHISP_MODE: ${WHISP_MODE:-mock}
+      GEE_PROJECT_ID: ${GEE_PROJECT_ID:-}
+      GEE_SERVICE_ACCOUNT_FILE: ${GEE_SERVICE_ACCOUNT_FILE:-}
+      AGENT_SIGNING_KEY: ${AGENT_SIGNING_KEY:-}
     init: true
     ports:
       - '127.0.0.1:${ML_HOST_PORT:-8100}:8000'
