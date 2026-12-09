@@ -107,3 +107,88 @@ button {
   padding: 0.5rem 1rem;
   font: inherit;
 }
+
+/* The signed-in dashboard. Wider than the public pages, for tables. */
+.dashboard-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #d8d8d0;
+}
+
+.dashboard-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #d8d8d0;
+}
+
+.dashboard-main {
+  max-width: 72rem;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75rem 0;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid #e3e3dc;
+  vertical-align: top;
+}
+
+.metrics th {
+  font-weight: 400;
+}
+
+.form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 28rem;
+  margin: 1rem 0;
+}
+
+.form.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  max-width: none;
+}
+
+.form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.error {
+  color: #b3261e;
+}
+
+.done {
+  color: #1b7a3a;
+}
+
+.banner {
+  border: 2px solid #8a6d1d;
+  background: #fbf5e3;
+  padding: 0.5rem 0.75rem;
+}
+
+.plot-map {
+  width: 100%;
+  max-width: 50rem;
+  background: #f0efe8;
+  border: 1px solid #d8d8d0;
+}
