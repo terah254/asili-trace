@@ -4,7 +4,7 @@ import { actorOf, sourceOf } from '../auth/access.js';
 import type { AppContext } from '../context.js';
 import { notFound } from '../errors.js';
 import { runOnce } from '../idempotency.js';
-import { findLot, LOT_MANAGERS, LOT_READERS } from '../lots.js';
+import { findLot, LOT_MANAGERS, LOT_VIEWERS } from '../lots.js';
 import {
   qualityTestResponse,
   qualityTestsOf,
@@ -65,7 +65,7 @@ export function registerQualityRoutes(app: FastifyInstance, { db }: AppContext):
     },
   );
 
-  app.get('/lots/:id/quality-tests', { config: { access: LOT_READERS } }, async (request) => {
+  app.get('/lots/:id/quality-tests', { config: { access: LOT_VIEWERS } }, async (request) => {
     const lot = await findLot(db, actorOf(request), idParam(request));
     const tests = await qualityTestsOf(db, { type: 'lot', id: lot.id });
     return { items: tests.map(qualityTestResponse) };

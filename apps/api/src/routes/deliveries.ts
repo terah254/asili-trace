@@ -131,6 +131,16 @@ export function registerDeliveryRoutes(app: FastifyInstance, { db, config }: App
     return { items: deliveries.map(deliveryResponse) };
   });
 
+  /** The cooperative's deliveries, for the dashboard. `order=desc` lists the newest first. */
+  app.get('/deliveries', readOptions, async (request) => {
+    const { where, page } = pageQuery(request);
+    const deliveries = await db.delivery.findMany({
+      where: { ...where, farmer: farmerScope(actorOf(request)) },
+      ...page,
+    });
+    return { items: deliveries.map(deliveryResponse) };
+  });
+
   app.get('/deliveries/:id', readOptions, async (request) => {
     const delivery = await db.delivery.findFirst({
       where: { id: idParam(request), farmer: farmerScope(actorOf(request)) },

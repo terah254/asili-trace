@@ -29,6 +29,11 @@ export const LOT_MANAGERS = [
 ] as const satisfies readonly UserRole[];
 /** Admins can read every lot, but can't change any. */
 export const LOT_READERS = [...LOT_MANAGERS, 'admin'] as const satisfies readonly UserRole[];
+/**
+ * Lot readers, plus auditors, who can read the lots shared with their organisation (SPEC
+ * section 3): ones it made, holds or was sent. Auditors can't see flags or settings.
+ */
+export const LOT_VIEWERS = [...LOT_READERS, 'auditor'] as const satisfies readonly UserRole[];
 
 /** The form a crop is delivered in by farmers. */
 export const deliveredForm = (crop: Crop): ProductForm => cropForms[crop][0];

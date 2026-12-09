@@ -20,7 +20,7 @@ import {
   dispatchLot,
   findLot,
   LOT_MANAGERS,
-  LOT_READERS,
+  LOT_VIEWERS,
   lotBalance,
   lotVisibility,
   receiveDispatch,
@@ -81,7 +81,7 @@ function dispatchScope(actor: Actor) {
 }
 
 export function registerLotRoutes(app: FastifyInstance, { db }: AppContext): void {
-  const readOptions = { config: { access: LOT_READERS } };
+  const readOptions = { config: { access: LOT_VIEWERS } };
   const writeOptions = { config: { access: LOT_MANAGERS } };
 
   app.post('/lots', writeOptions, async (request, reply) => {
