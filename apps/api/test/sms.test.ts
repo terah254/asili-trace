@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   africasTalkingSms,
   gsm7Length,
+  kesText,
+  paymentText,
   receiptText,
   SMS_MAX_LENGTH,
   toGsm7,
@@ -82,6 +84,45 @@ describe('receiptText', () => {
     const message = receiptText('en', { ...details, cooperativeName: 'A'.repeat(200) });
     expect(gsm7Length(message)).toBe(SMS_MAX_LENGTH);
     expect(message).toMatch(/^A+: 02\/12\/2026 /);
+  });
+});
+
+describe('paymentText', () => {
+  const payment = {
+    cooperativeName: 'Synthetic Coffee Farmers Cooperative Society',
+    paidAt: new Date('2026-12-05T07:15:00Z'),
+    amountKesCents: 125_050,
+    mpesaReceiptCode: 'SLA1B2C3D4',
+    deliveries: 3,
+    weightKg: '37.500',
+    ussdCode: '*384*123#',
+  };
+
+  it('gives the amount, date, M-Pesa receipt and deliveries in both languages', () => {
+    expect(paymentText('en', payment)).toBe(
+      'Synthetic Coffee Farmers Cooperative Society: Paid KES 1,250.50 on 05/12/2026, M-Pesa SLA1B2C3D4, for 3 deliveries (37.5kg). Query? Dial *384*123#',
+    );
+    expect(paymentText('sw', payment)).toContain(
+      'Malipo KES 1,250.50 05/12/2026, M-Pesa SLA1B2C3D4',
+    );
+  });
+
+  it('fits in one SMS even with the largest values, by shortening the cooperative name', () => {
+    const largest = {
+      ...payment,
+      amountKesCents: 9_999_999_999,
+      deliveries: 500,
+      weightKg: '99999.999',
+      ussdCode: '*384*12345#',
+    };
+    for (const language of ['en', 'sw'] as const) {
+      expect(gsm7Length(paymentText(language, largest))).toBeLessThanOrEqual(SMS_MAX_LENGTH);
+    }
+  });
+
+  it('writes shillings with thousands separators and cents only when there are some', () => {
+    expect(kesText(100_000)).toBe('1,000');
+    expect(kesText(5)).toBe('0.05');
   });
 });
 

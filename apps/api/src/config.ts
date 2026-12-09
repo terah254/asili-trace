@@ -129,6 +129,26 @@ const configSchema = z
     ANOMALY_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
     /** The web app's address, for verification links in evidence packs. Links are paths if empty. */
     PUBLIC_WEB_URL: optional(z.url({ protocol: /^https?$/ })),
+
+    /**
+     * M-Pesa Daraja, to check payment receipts with the Transaction Status API (SPEC section 7.9).
+     * The API never moves money. Payments stay "unverified" unless every MPESA_ setting is set.
+     */
+    MPESA_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+    MPESA_CONSUMER_KEY: optional(z.string().min(1).max(200)),
+    MPESA_CONSUMER_SECRET: optional(z.string().min(1).max(200)),
+    /** The cooperative's paybill or B2C short code, which made the payments (PartyA). */
+    MPESA_SHORTCODE: optional(z.string().regex(/^\d{5,9}$/)),
+    /** The API operator with the "Transaction Status query ORG API" role. */
+    MPESA_INITIATOR_NAME: optional(z.string().min(1).max(100)),
+    /** The initiator's password, encrypted with M-Pesa's certificate, as Daraja's portal makes it. */
+    MPESA_SECURITY_CREDENTIAL: optional(z.string().regex(/^[A-Za-z0-9+/=]{20,2048}$/)),
+    /** This API's public address, which Daraja posts results to. */
+    MPESA_CALLBACK_URL: optional(z.url({ protocol: /^https$/ })),
+    /** Part of the result addresses, because Daraja doesn't sign its callbacks. */
+    MPESA_CALLBACK_SECRET: optional(secretKey),
+    /** How often the API asks Daraja about payments that aren't verified yet. */
+    PAYMENT_WORKER_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(86_400).default(60),
   })
   .superRefine((config, context) => {
     // Half a Hedera account is a mistake, not a choice to turn anchoring off.
@@ -142,6 +162,27 @@ const configSchema = z
       });
     }
 
+    // Daraja needs all of these. Some of them is a mistake, not a choice to turn it off.
+    const mpesa = [
+      'MPESA_CONSUMER_KEY',
+      'MPESA_CONSUMER_SECRET',
+      'MPESA_SHORTCODE',
+      'MPESA_INITIATOR_NAME',
+      'MPESA_SECURITY_CREDENTIAL',
+      'MPESA_CALLBACK_URL',
+      'MPESA_CALLBACK_SECRET',
+    ] as const;
+    const missing = mpesa.filter((name) => config[name] === undefined);
+    if (missing.length > 0 && missing.length < mpesa.length) {
+      for (const name of missing) {
+        context.addIssue({
+          code: 'custom',
+          path: [name],
+          message: 'Set every MPESA_ setting for Daraja, or none of them',
+        });
+      }
+    }
+
     // Reusing a key for two purposes means that one leak breaks both.
     const keys: [string, Buffer][] = [
       ['APP_ENCRYPTION_KEY', config.APP_ENCRYPTION_KEY],
@@ -149,6 +190,9 @@ const configSchema = z
       ['JWT_SECRET', config.JWT_SECRET],
       ...(config.AT_CALLBACK_SECRET
         ? [['AT_CALLBACK_SECRET', config.AT_CALLBACK_SECRET] as [string, Buffer]]
+        : []),
+      ...(config.MPESA_CALLBACK_SECRET
+        ? [['MPESA_CALLBACK_SECRET', config.MPESA_CALLBACK_SECRET] as [string, Buffer]]
         : []),
       ...config.APP_ENCRYPTION_OLD_KEYS.map(([, key]): [string, Buffer] => [
         'APP_ENCRYPTION_OLD_KEYS',

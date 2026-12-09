@@ -171,6 +171,41 @@ enum RiskLevel {
   @@map("risk_level")
 }
 
+// How a payment reached the platform.
+enum PaymentSource {
+  manual
+  statement_import
+
+  @@map("payment_source")
+}
+
+// How a payment's deliveries were chosen.
+enum PaymentMatchMethod {
+  /// The manager chose the deliveries.
+  chosen
+  /// Delivery receipt codes in the payment's account reference or details.
+  receipt_codes
+  /// Every delivery of the farmer's not yet paid, up to the payment's time.
+  up_to_payment_date
+  /// None could be matched.
+  none
+
+  @@map("payment_match_method")
+}
+
+// Whether Daraja's Transaction Status API confirmed the payment.
+enum PaymentVerificationStatus {
+  /// Not checked: Daraja isn't set up, or hasn't answered yet.
+  unverified
+  /// Asked, waiting for Daraja's answer.
+  pending
+  verified
+  /// Daraja says it didn't complete, or its amount or receipt differs.
+  failed
+
+  @@map("payment_verification_status")
+}
+
 enum FlagSeverity {
   low
   medium
@@ -207,6 +242,8 @@ model Organisation {
   dispatchesTo    Dispatch[]       @relation("DispatchTo")
   anchorTopics    AnchorTopic[]
   qualityTests    QualityTest[]
+
+  payments Payment[]
 
   @@unique([type, name])
   @@map("organisation")
@@ -247,6 +284,7 @@ model User {
   dispatchesReceived  Dispatch[]        @relation("DispatchReceivedBy")
   qualityTests        QualityTest[]
   complianceChecks    ComplianceCheck[]
+  paymentsRecorded    Payment[]
 
   @@index([organisationId])
   @@map("user")
@@ -335,6 +373,8 @@ model Farmer {
   plots       Plot[]
   deliveries  Delivery[]
   smsMessages SmsMessage[]
+
+  payments Payment[]
 
   @@unique([cooperativeId, memberNumber])
   @@index([phoneHmac])
@@ -432,6 +472,8 @@ model Delivery {
   smsMessages  SmsMessage[]
   qualityTests QualityTest[]
   anomalyScore AnomalyScore?
+
+  payment PaymentDelivery?
 
   @@index([farmerId])
   @@index([plotId])
@@ -677,6 +719,7 @@ model SmsMessage {
   id                String    @id @db.Uuid
   farmerId          String    @map("farmer_id") @db.Uuid
   deliveryId        String?   @map("delivery_id") @db.Uuid
+  paymentId         String?   @map("payment_id") @db.Uuid
   purpose           String
   language          Language
   body              String
@@ -693,6 +736,7 @@ model SmsMessage {
 
   farmer   Farmer    @relation(fields: [farmerId], references: [id], onDelete: Restrict)
   delivery Delivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  payment  Payment?  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@index([status, nextAttemptAt])
   @@index([farmerId])
@@ -858,4 +902,67 @@ model ComplianceCheck {
 
   @@index([plotId, checkedAt])
   @@map("compliance_check")
+}
+
+/// A payment to a farmer, proved by its M-Pesa receipt code (SPEC section 7.9). The platform never
+/// moves money: it records payments made elsewhere. Only the verification columns can change.
+model Payment {
+  id                             String                    @id @db.Uuid
+  cooperativeId                  String                    @map("cooperative_id") @db.Uuid
+  farmerId                       String                    @map("farmer_id") @db.Uuid
+  /// Kenyan shillings, in cents.
+  amountKesCents                 Int                       @map("amount_kes_cents")
+  mpesaReceiptCode               String                    @unique @map("mpesa_receipt_code")
+  paidAt                         DateTime                  @map("paid_at") @db.Timestamptz(3)
+  source                         PaymentSource
+  matchMethod                    PaymentMatchMethod        @map("match_method")
+  verificationStatus             PaymentVerificationStatus @default(unverified) @map("verification_status")
+  verificationAttempts           Int                       @default(0) @map("verification_attempts")
+  verificationRequestedAt        DateTime?                 @map("verification_requested_at") @db.Timestamptz(3)
+  darajaOriginatorConversationId String?                   @unique @map("daraja_originator_conversation_id")
+  darajaConversationId           String?                   @map("daraja_conversation_id")
+  /// Daraja's answer, without the names of the people involved.
+  verificationResult             Json?                     @map("verification_result")
+  verifiedAt                     DateTime?                 @map("verified_at") @db.Timestamptz(3)
+  recordedById                   String                    @map("recorded_by") @db.Uuid
+  createdAt                      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                      DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  cooperative Organisation      @relation(fields: [cooperativeId], references: [id], onDelete: Restrict)
+  farmer      Farmer            @relation(fields: [farmerId], references: [id], onDelete: Restrict)
+  recordedBy  User              @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  deliveries  PaymentDelivery[]
+  smsMessages SmsMessage[]
+
+  @@index([cooperativeId, paidAt])
+  @@index([farmerId, paidAt])
+  @@index([verificationStatus])
+  @@map("payment")
+}
+
+/// The deliveries a payment was for. A delivery is paid by one payment at most. Append-only.
+model PaymentDelivery {
+  paymentId  String   @map("payment_id") @db.Uuid
+  deliveryId String   @unique @map("delivery_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payment  Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@id([paymentId, deliveryId])
+  @@map("payment_delivery")
+}
+
+/// How often the public verify and origin pages were asked for, per day, for the metrics page.
+/// Only counts: no addresses, records or visitors.
+model PageViewCount {
+  day       DateTime @db.Date
+  page      String
+  count     Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([day, page])
+  @@map("page_view_count")
 }

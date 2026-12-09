@@ -20,14 +20,19 @@ const pageSchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   /** The last ID on the previous page. UUIDv7 IDs sort by creation time. */
   after: z.uuid().optional(),
+  /** asc is oldest first, desc newest first. */
+  order: z.enum(['asc', 'desc']).default('asc'),
 });
 
-/** Prisma options for one page of results, oldest first. Combine `where` with the scope. */
-export function pageQuery(request: FastifyRequest) {
-  const { limit, after } = pageSchema.parse(request.query);
+/**
+ * Prisma options for one page of results. Combine `where` with the scope. Pass `query` without
+ * the route's own filters if it has any.
+ */
+export function pageQuery(request: FastifyRequest, query: unknown = request.query) {
+  const { limit, after, order } = pageSchema.parse(query);
   return {
-    where: after ? { id: { gt: after } } : {},
-    page: { take: limit, orderBy: { id: 'asc' as const } },
+    where: after ? { id: order === 'asc' ? { gt: after } : { lt: after } } : {},
+    page: { take: limit, orderBy: { id: order } },
   };
 }
 

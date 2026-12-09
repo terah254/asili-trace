@@ -66,5 +66,5 @@ export function registerWebhookRoutes(app: FastifyInstance, { db, privacy, confi
 
 /** Hides the callback secret in logged URLs. */
 export function redactWebhookUrl(url: string): string {
-  return url.replace(/^\/webhooks\/africastalking\/[^/]+/, '/webhooks/africastalking/[secret]');
+  return url.replace(/^\/webhooks\/(africastalking|mpesa)\/[^/]+/, '/webhooks/$1/[secret]');
 }

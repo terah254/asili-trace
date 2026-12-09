@@ -13,7 +13,7 @@ import { idParam } from './common.js';
 
 const listSchema = z.strictObject({
   status: z.enum(flagStatuses).optional(),
-  entityType: z.enum(['plot', 'farmer', 'delivery', 'lot']).optional(),
+  entityType: z.enum(['plot', 'farmer', 'delivery', 'lot', 'payment']).optional(),
   entityId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   after: z.uuid().optional(),
