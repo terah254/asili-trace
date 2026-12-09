@@ -396,3 +396,34 @@ export const recordQualityTestSchema = z.strictObject({
 });
 
 export type RecordQualityTestInput = z.infer<typeof recordQualityTestSchema>;
+
+// --- Payments (SPEC section 7.9) ----------------------------------------------
+
+/** M-Pesa receipt codes are 10 capital letters and digits, such as NEF61H8J60. */
+export const mpesaReceiptCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9]{10}$/, 'Must be the 10-character M-Pesa receipt code');
+
+/** Kenyan shillings as a decimal string with up to 2 decimal places, more than 0. */
+export const kesAmountSchema = decimalString(8, 2).refine((value) => Number(value) > 0, {
+  message: 'Must be more than 0',
+});
+
+/** A payment made elsewhere, recorded by a manager. The platform never moves money. */
+export const recordPaymentSchema = z.strictObject({
+  farmerId: z.uuid(),
+  amountKes: kesAmountSchema,
+  mpesaReceiptCode: mpesaReceiptCodeSchema,
+  paidAt: timestamp,
+  /** The deliveries it paid for. If left out, every unpaid delivery up to the payment's time. */
+  deliveryIds: z.array(z.uuid()).min(1).max(500).optional(),
+});
+export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
+
+/** The cooperative's M-Pesa statement, as CSV text. `preview` checks it without saving. */
+export const importStatementSchema = z.strictObject({
+  csv: z.string().min(1).max(5_000_000),
+  preview: z.boolean().default(false),
+});

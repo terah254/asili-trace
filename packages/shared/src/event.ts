@@ -30,6 +30,8 @@ export const eventTypes = [
   'quality_test.recorded',
   'delivery.scored',
   'compliance_check.recorded',
+  'payment.recorded',
+  'payment.verified',
 ] as const;
 
 export type EventType = (typeof eventTypes)[number];
