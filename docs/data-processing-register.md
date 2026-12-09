@@ -34,10 +34,13 @@ The lawful basis hasn't been confirmed for any of these. Where an adviser needs 
 | 12  | Public verification         | Everyone        | Event payloads: HMACs instead of personal fields, record IDs, times, and details such as weights, grades and collection points                                                                                                 | Let anyone check a record against Hedera, without an account      | Confirm                                              |
 | 13  | Anomaly scoring             | Farmers, clerks | Numbers about each delivery: weight compared with the farmer's and the collection point's usual, weight per hectare, hour, and how many deliveries the clerk had recorded that day. The score, the model's reasons and version | Find unusual deliveries for staff to check                        | Confirm                                              |
 | 14  | Quality tests               | Farmers, staff  | The test, its result and time, the delivery or lot, and which staff member did it                                                                                                                                              | Record quality, and keep immature macadamia out of kernel lots    | Confirm                                              |
+| 15  | Payments                    | Farmers, staff  | Amount, M-Pesa receipt code, time, the deliveries paid for, which manager recorded it, and M-Pesa's confirmation without names                                                                                                 | Show that farmers were paid for their deliveries                  | Confirm                                              |
+| 16  | M-Pesa statement import     | Farmers         | The statement as uploaded, including payees' names and phone numbers. Only read in memory, never stored                                                                                                                        | Record payments without typing them                               | Confirm                                              |
+| 17  | Dashboard sign-in           | Staff           | Session cookies holding the API's tokens                                                                                                                                                                                       | Let staff use the web dashboard                                   | Confirm                                              |
 
 National ID and gender are optional. **Before the pilot, decide whether each is needed at all.** If not, don't collect it. Location data could reveal where a family lives, so treat it as sensitive even if the law doesn't class it that way.
 
-Each flag only says that a record needs checking. It isn't proof that anyone did something wrong. A mocked location is the only problem that blocks something automatically: deliveries can't be linked to that plot. Staff need a fair process to review and correct flags. Since Milestone 3, they can explain or resolve a flag through the API, and must write why. A high flag on a lot stops it from being closed or dispatched until then. A farmer can also flag one of their deliveries by USSD. Review screens are planned for Milestone 7.
+Each flag only says that a record needs checking. It isn't proof that anyone did something wrong. A mocked location is the only problem that blocks something automatically: deliveries can't be linked to that plot. Staff need a fair process to review and correct flags. Since Milestone 3, they can explain or resolve a flag through the API, and must write why. A high flag on a lot stops it from being closed or dispatched until then. A farmer can also flag one of their deliveries by USSD. Since Milestone 7, the web dashboard has screens for this.
 
 ## SMS and USSD
 
@@ -76,6 +79,16 @@ Since Milestone 6, a lot's plots can be exported as an EUDR GeoJSON file, alone 
 - **What's in them:** each plot's exact location, area, capture method and GPS accuracy, the lot's deliveries (with plot IDs, weights and dates), risk checks, flags with their explanations, and record IDs. No names, phone numbers, national IDs or member numbers.
 - **Who can get them:** admins, auditors of an organisation the lot is shared with (such as the importer it was sent to), and a cooperative's manager when every plot is their cooperative's. This is how exact locations reach importers, as SPEC section 6 allows. Processors and exporters can't.
 - **After that:** the importer sends the GeoJSON to the EU's information system with its due diligence statement. What happens there is the importer's responsibility.
+
+## Payments
+
+Since Milestone 7, managers record payments to farmers, by hand or from the cooperative's M-Pesa statement ([payments.md](payments.md)). The platform never moves money.
+
+- **The statement** contains names and phone numbers of everyone the cooperative paid. The import reads it in memory, finds farmers by the HMAC of the phone number, and keeps only the receipt code, amount, time and matched deliveries. Names are never stored, logged or returned. The uploaded file isn't kept.
+- **Safaricom (Daraja)** receives receipt codes, when Daraja is set up, so M-Pesa can confirm each payment. Its answer contains the payer's and payee's names, which are dropped before it's stored.
+- **Events** have an HMAC of the receipt code, not the code itself.
+- **SMS:** the farmer gets the amount, date, receipt code and deliveries, through Africa's Talking, as for receipts.
+- `TODO(confirm-with-partner)`: who at the cooperative may import statements, and how long payment records are kept.
 
 ## Public verification
 
@@ -118,7 +131,7 @@ The field app keeps a copy of its cooperative's farmer list on each clerk's phon
 - **Other roles:** processors and exporters only see lots, not farmers or locations. Auditors see lots shared with their organisation, and can download their plots' locations in the EUDR export and evidence pack (see [EUDR exports and evidence packs](#eudr-exports-and-evidence-packs)).
 - **Other cooperatives:** the API returns the same "not found" error for another cooperative's record as for one that doesn't exist. A duplicate or overlap flag may come from a record in another cooperative. It doesn't name the record or cooperative, but it does show that a match exists somewhere. Partners must agree to this before the pilot.
 - **Database access:** anyone with direct access to the database can read everything that isn't encrypted or hashed, including exact locations.
-- **Other companies:** since Milestone 3, Africa's Talking receives phone numbers and message contents (see [SMS and USSD](#sms-and-ussd)). Since Milestone 4, Hedera receives Merkle roots and non-personal batch details, which stay public for good. Nothing personal goes to Hedera or any other blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Update this page before adding M-Pesa. Since Milestone 6, Google Earth Engine can receive plot geometries (see [Deforestation risk checks](#deforestation-risk-checks)).
+- **Other companies:** since Milestone 3, Africa's Talking receives phone numbers and message contents (see [SMS and USSD](#sms-and-ussd)). Since Milestone 4, Hedera receives Merkle roots and non-personal batch details, which stay public for good. Nothing personal goes to Hedera or any other blockchain. `TODO(confirm-with-partner)`: choose where the data is hosted and who hosts it. Check the rules on sending data outside Kenya, including for backups. Since Milestone 7, Safaricom receives M-Pesa receipt codes when Daraja is set up (see [Payments](#payments)). Since Milestone 6, Google Earth Engine can receive plot geometries (see [Deforestation risk checks](#deforestation-risk-checks)).
 
 ## Security measures
 

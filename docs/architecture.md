@@ -72,6 +72,11 @@ Unexpected errors return a general message. Database errors are only logged by t
 | `GET /plots/:id/compliance-checks`                                                   | The cooperative's staff and admins                                                            |
 | `POST /lots/:id/compliance-checks`                                                   | Auditors the lot is shared with; managers whose cooperative owns every plot in it             |
 | `GET /lots/:id/eudr-geojson`, `/lots/:id/evidence-pack`                              | Admins, auditors the lot is shared with, and managers whose cooperative owns every plot in it |
+| `GET /deliveries`, `GET /plots/map` (exact locations)                                | The cooperative's staff and admins                                                            |
+| `POST /payments`, `POST /payments/import`                                            | The farmer's cooperative manager                                                              |
+| `GET /payments`, `/payments/:id`, `/farmers/:id/payments`                            | The cooperative's manager, and admins                                                         |
+| `GET /metrics`, `/metrics.csv`                                                       | Managers, processors, exporters (their organisation) and admins                               |
+| `POST /webhooks/mpesa/:secret/transaction-status/result`, `.../timeout`              | Daraja, with the secret in the address                                                        |
 
 "Staff" means clerks and managers. Managers can list all the users in their cooperative, but can only add or deactivate clerks. Most lists accept `limit` (up to 100) and `after` (the last ID on the previous page). A farmer's plots are returned in one list.
 
@@ -115,7 +120,7 @@ Every event's hash goes into a Merkle tree, and each tree's root is posted to He
 - **Batches:** every `ANCHOR_INTERVAL_SECONDS`, the worker takes each owner's events that are at least 30 seconds old, oldest first, up to 2,000 per batch. In one transaction it saves the batch, links the events to it and saves each event's proof. `FOR UPDATE SKIP LOCKED` means two API processes never put an event in two batches.
 - **Posting:** the worker posts each batch's message with the Hiero SDK and waits for Hedera's receipt, which gives the message's sequence number. A failure is tried again after 30 seconds, then twice as long each time, up to 30 minutes.
 - **Confirming:** the worker reads the message back from the mirror node, checks that it's exactly ours and that our account paid for it, and saves its consensus time.
-- **Alerts:** a batch still not confirmed 30 minutes after it was made gets one `error` log entry with `alert: "anchor_batch_unconfirmed"`. Events not yet in a batch after 30 minutes are logged too. `GET /anchoring/status` lists them for the dashboard banner that Milestone 7 adds.
+- **Alerts:** a batch still not confirmed 30 minutes after it was made gets one `error` log entry with `alert: "anchor_batch_unconfirmed"`. Events not yet in a batch after 30 minutes are logged too. `GET /anchoring/status` lists them for the dashboard banner.
 - **Hedera calls** happen outside database transactions, because transactions are limited to 5 seconds.
 
 ### Public verification
@@ -156,6 +161,17 @@ The ML service's compliance agent checks plots' deforestation risk with Whisp, a
 - **Failures:** a plot that couldn't be checked is returned as "not run", with the reason, and nothing is saved.
 - **Wording:** pages and files call a result a risk assessment, never "EUDR compliant".
 
+### Payments, dashboard and metrics
+
+- **Payments:** managers record payments made in M-Pesa, by hand or from the M-Pesa statement. Each is matched to deliveries, texted to the farmer, and, with Daraja set up, confirmed by a worker through M-Pesa's Transaction Status API. The platform never moves money. See [payments.md](payments.md).
+- **Dashboard:** staff sign in to the web app. Its server keeps the API's tokens in httpOnly cookies and passes requests on with them. See [dashboard.md](dashboard.md).
+- **Metrics:** `GET /metrics` counts directly from the database, for one organisation or the whole platform, with a CSV export. The API also counts requests for the public verify and origin pages, with nothing about who made them.
+
+| Setting                           | What it's for                                                                       |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| `MPESA_*`                         | Daraja, to confirm payments. All or none ([payments.md](payments.md#setting-it-up)) |
+| `PAYMENT_WORKER_INTERVAL_SECONDS` | How often the API asks Daraja about unconfirmed payments. 60 by default             |
+
 ### Health, builds and tests
 
 - **Health and readiness:** `/health` only means that a service can answer requests. The API's `/ready` also checks the database, PostGIS and a migrated table. It's kept separate so a database problem doesn't make the API look as if it has crashed.
@@ -172,7 +188,6 @@ This is a local development and CI setup, not a production deployment. Rate limi
 
 | Milestone | Main additions                                  |
 | --------- | ----------------------------------------------- |
-| M7        | M-Pesa payment matching, dashboards and metrics |
 | M8        | Security hardening, backups and pilot readiness |
 
 ## Rules for every milestone
