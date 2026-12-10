@@ -12,6 +12,7 @@ import type { AppContext } from '../context.js';
 import type { Db } from '../db.js';
 import { lotGenealogy } from '../epcis.js';
 import { notFound } from '../errors.js';
+import { countPageView } from '../metrics.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { idParam } from './common.js';
 
@@ -115,6 +116,7 @@ export function registerVerifyRoutes(app: FastifyInstance, { config, db }: AppCo
         include: withAnchor,
       });
       if (!event) throw notFound();
+      await countPageView(db, 'verify_event');
       return verifiable(event);
     },
   );
@@ -125,6 +127,7 @@ export function registerVerifyRoutes(app: FastifyInstance, { config, db }: AppCo
     async (request): Promise<VerifiableLot> => {
       const lot = await findPublicLot(db, request);
       const { events } = await lotHistory(db, lot.id);
+      await countPageView(db, 'verify_lot');
       return {
         lot: { id: lot.id, code: lot.code, crop: lot.crop, productForm: lot.productForm },
         events: events.map(verifiable),
@@ -140,6 +143,7 @@ export function registerVerifyRoutes(app: FastifyInstance, { config, db }: AppCo
     async (request): Promise<OriginSummary> => {
       const lot = await findPublicLot(db, request);
       const history = await lotHistory(db, lot.id);
+      await countPageView(db, 'origin');
       const [deliveries, transformations, dispatches] = await Promise.all([
         db.delivery.findMany({
           where: { id: { in: history.deliveryIds } },

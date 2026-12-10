@@ -123,6 +123,43 @@ export function receiptText(language: Language, details: ReceiptDetails): string
   return cooperative ? `${cooperative}: ${rest}` : rest;
 }
 
+export interface PaymentDetails {
+  cooperativeName: string;
+  paidAt: Date;
+  amountKesCents: number;
+  mpesaReceiptCode: string;
+  deliveries: number;
+  /** Kilograms as a decimal string, such as "125.500". */
+  weightKg: string;
+  ussdCode: string;
+}
+
+/** 123456 cents becomes "1,234.56", and 100000 becomes "1,000". */
+export function kesText(cents: number): string {
+  const shillings = Math.floor(cents / 100).toLocaleString('en-GB');
+  const rest = cents % 100;
+  return rest === 0 ? shillings : `${shillings}.${String(rest).padStart(2, '0')}`;
+}
+
+/**
+ * The payment SMS (SPEC section 7.9), in one GSM-7 SMS of at most 160 places, like the delivery
+ * receipt. The cooperative name is shortened to whatever space is left.
+ */
+export function paymentText(language: Language, details: PaymentDetails): string {
+  const date = nairobiDate(details.paidAt);
+  const amount = kesText(details.amountKesCents);
+  const weight = shortWeight(details.weightKg);
+  const ussd = toGsm7(details.ussdCode);
+  const rest =
+    language === 'sw'
+      ? // TODO(confirm-with-partner): Swahili wording to be checked by a native speaker.
+        `Malipo KES ${amount} ${date}, M-Pesa ${details.mpesaReceiptCode}, mavuno ${details.deliveries} (kilo ${weight}). Swali? Piga ${ussd}`
+      : `Paid KES ${amount} on ${date}, M-Pesa ${details.mpesaReceiptCode}, for ${details.deliveries} deliveries (${weight}kg). Query? Dial ${ussd}`;
+  const space = SMS_MAX_LENGTH - (gsm7Length(rest) ?? SMS_MAX_LENGTH) - 2;
+  const cooperative = fitGsm7(toGsm7(details.cooperativeName), space);
+  return cooperative ? `${cooperative}: ${rest}` : rest;
+}
+
 /**
  * A new receipt code: 8 random digits that no other delivery has. Digits only, because farmers
  * type the code on a basic phone's USSD keypad. A unique index also stops duplicates if two

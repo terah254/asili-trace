@@ -5,6 +5,7 @@ import { raiseFlags } from './flags.js';
 import type { Privacy } from './privacy.js';
 import { nairobiDay, seasonStart } from './rules.js';
 import { loadSettings } from './settings.js';
+import { kesText } from './sms.js';
 
 // The farmer's USSD menu (SPEC section 7.8). Africa's Talking sends every key press with all the
 // earlier ones, joined by "*". The reply starts with CON to continue or END to finish. Its docs say
@@ -19,6 +20,10 @@ const text = {
     lastDeliveries: 'Last deliveries:',
     seasonTotal: 'This season:',
     noPayment: 'END No payments recorded yet.',
+    lastPayment: (amount: string, date: string, receipt: string, deliveries: number) =>
+      `END Last payment: KES ${amount} on ${date}.
+M-Pesa ${receipt}
+For ${deliveries} deliveries.`,
     askReceipt: 'CON Enter the receipt code from your SMS',
     reported: 'END Thank you. Your cooperative will check this delivery.',
     alreadyReported: 'END This delivery has already been reported.',
@@ -38,6 +43,10 @@ const text = {
     lastDeliveries: 'Mavuno ya mwisho:',
     seasonTotal: 'Msimu huu:',
     noPayment: 'END Bado hakuna malipo yaliyorekodiwa.',
+    lastPayment: (amount: string, date: string, receipt: string, deliveries: number) =>
+      `END Malipo ya mwisho: KES ${amount} tarehe ${date}.
+M-Pesa ${receipt}
+Mavuno ${deliveries}.`,
     askReceipt: 'CON Weka namba ya risiti kutoka kwenye SMS yako',
     reported: 'END Asante. Chama chako kitaangalia mavuno haya.',
     alreadyReported: 'END Mavuno haya yameshaporipotiwa.',
@@ -133,9 +142,20 @@ export async function handleUssd(db: Db, privacy: Privacy, request: UssdRequest)
       return lines.length === 0 ? t.noDeliveries : `END ${t.seasonTotal}\n${lines.join('\n')}`;
     }
 
-    // Payments are recorded from Milestone 7.
-    case '3':
-      return t.noPayment;
+    case '3': {
+      const payment = await db.payment.findFirst({
+        where: { farmerId: farmer.id },
+        orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+        include: { _count: { select: { deliveries: true } } },
+      });
+      if (!payment) return t.noPayment;
+      return t.lastPayment(
+        kesText(payment.amountKesCents),
+        longDate(payment.paidAt),
+        payment.mpesaReceiptCode,
+        payment._count.deliveries,
+      );
+    }
 
     case '4': {
       const [code] = rest;

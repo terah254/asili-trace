@@ -3,7 +3,7 @@ import { recordChange, type ChangeSource } from './changes.js';
 import type { Tx } from './db.js';
 import type { FlagSeverity } from './generated/prisma/client.js';
 
-export type FlaggedEntity = 'plot' | 'farmer' | 'delivery' | 'lot';
+export type FlaggedEntity = 'plot' | 'farmer' | 'delivery' | 'lot' | 'payment';
 
 /** A problem found by a check. The message must not include personal data. */
 export interface FlagInput {
@@ -22,7 +22,9 @@ export interface FlagInput {
     | 'farmer_dispute'
     | 'maturity_failed'
     | 'anomaly'
-    | 'deforestation_risk';
+    | 'deforestation_risk'
+    | 'payment_unmatched'
+    | 'payment_not_verified';
   readonly severity: FlagSeverity;
   readonly message: string;
   /** Records from the same cooperative that caused the flag. Never include anyone else's. */

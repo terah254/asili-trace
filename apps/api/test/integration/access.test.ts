@@ -221,6 +221,17 @@ describe('roles', () => {
     ['POST', '/devices', ['coop_manager', 'admin']],
     ['POST', `/devices/${id}/revoke`, ['coop_manager', 'admin']],
     ['GET', '/organisations', ['admin']],
+    ['GET', '/deliveries', ['clerk', 'coop_manager', 'admin']],
+    ['GET', '/plots/map', ['clerk', 'coop_manager', 'admin']],
+    ['GET', '/lots', ['coop_manager', 'processor', 'exporter', 'auditor', 'admin']],
+    ['GET', '/dispatches', ['coop_manager', 'processor', 'exporter', 'auditor', 'admin']],
+    ['GET', '/flags', ['coop_manager', 'processor', 'exporter', 'admin']],
+    ['GET', '/payments', ['coop_manager', 'admin']],
+    ['POST', '/payments', ['coop_manager']],
+    ['POST', '/payments/import', ['coop_manager']],
+    ['GET', `/farmers/${id}/payments`, ['coop_manager', 'admin']],
+    ['GET', '/metrics', ['coop_manager', 'processor', 'exporter', 'admin']],
+    ['GET', '/metrics.csv', ['coop_manager', 'processor', 'exporter', 'admin']],
     ['POST', '/organisations', ['admin']],
   ] as const)('%s %s', async (method, url, allowed) => {
     const payload = method === 'GET' ? undefined : {};

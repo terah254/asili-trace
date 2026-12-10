@@ -18,7 +18,9 @@ import { registerDeliveryRoutes } from './routes/deliveries.js';
 import { registerFarmerRoutes } from './routes/farmers.js';
 import { registerFlagRoutes } from './routes/flags.js';
 import { registerLotRoutes } from './routes/lots.js';
+import { registerMetricsRoutes } from './routes/metrics.js';
 import { registerOrganisationRoutes } from './routes/organisations.js';
+import { registerPaymentRoutes } from './routes/payments.js';
 import { registerPlotRoutes } from './routes/plots.js';
 import { registerQualityRoutes } from './routes/quality.js';
 import { registerUserRoutes } from './routes/users.js';
@@ -119,6 +121,8 @@ export async function buildApp(
   registerVerifyRoutes(app, context);
   registerQualityRoutes(app, context);
   registerComplianceRoutes(app, context);
+  registerPaymentRoutes(app, context);
+  registerMetricsRoutes(app, context);
 
   return app;
 }

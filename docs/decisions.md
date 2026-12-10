@@ -2,6 +2,60 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 7 (9 December 2026)
+
+### Payments
+
+1. **The platform never moves money.** It records payments made in M-Pesa. Daraja is only used through Transaction Status, which reads.
+2. **Matched deliveries are a table, `payment_delivery`,** not the spec's `matched_delivery_ids` array. A unique index means a delivery can only be paid once, and the database checks every reference.
+3. **How payments match deliveries:**
+   - the deliveries the manager chose; or
+   - delivery receipt codes in the statement's account reference or details; or
+   - every unpaid delivery up to the payment's time.
+
+   There are no prices in the platform, so amounts aren't compared with weights. `TODO(confirm-with-partner)`: how the cooperative pays (once per period, advances, part payments).
+
+4. **Payments can't be changed or deleted.** A trigger only lets the M-Pesa check change. A mistake is explained on a flag, as for other records.
+5. **Amounts are whole cents in an `integer`**, as the spec asks. That allows up to about 21 million shillings per payment.
+6. **The receipt code is HMAC'd in events.** It identifies a person's M-Pesa transaction. The `payment` table keeps it, for the cooperative and for Daraja.
+7. **Payments to farmers who withdrew consent are still recorded.** The cooperative owes them for earlier deliveries. They get no SMS.
+8. **Managers record payments, admins read them.** Admins don't record data (Milestone 1).
+
+### The M-Pesa statement
+
+9. **The format is from third-party tools.** Safaricom doesn't publish the business portal's CSV format. The column names come from several reconciliation tools, which agree. Headers are matched loosely, and lines before the header row are skipped. `TODO(confirm-with-partner)`: test with an anonymised export.
+10. **Farmers are found by phone number**, through its HMAC, as for USSD. When several farmers share a phone, the member number in A/C No. picks one, or the row is skipped. Hidden numbers are skipped.
+11. **Names in the statement are never stored or returned.** The import reads the whole file in memory, and its answer only has line numbers, reasons, amounts and farmer IDs.
+12. **Each row is saved on its own,** so one bad row doesn't stop the rest. The dashboard shows a check of the file before anything is saved.
+13. **A CSV parser of our own** (about 40 lines, with tests), instead of a new package. Statements are small and simple.
+
+### Daraja
+
+14. **Requests follow Safaricom's pages for Authorization and Transaction Status**, read on 9 December 2026. The unit tests check every field.
+15. **`MPESA_SECURITY_CREDENTIAL` is the encrypted credential itself**, as Daraja's portal makes it. The API doesn't hold the initiator's password or M-Pesa's certificate.
+16. **All the M-Pesa settings, or none.** Some but not all is refused at start-up, as for the Hedera account.
+17. **Callbacks have a secret in their address**, as for Africa's Talking, because Daraja doesn't sign them. A result must also match a conversation ID the API is waiting for.
+18. **Verified means confirmed exactly:** completed, with the same receipt and amount. Anything else fails, with a high flag.
+19. **Up to 3 tries, an hour apart.** After that, a payment stays `pending` or `unverified`, and a person can check it on the M-Pesa portal.
+20. **Names in Daraja's answer are dropped** before it's stored.
+21. **Not tested against Daraja's sandbox.** That needs a Daraja account and a public https address for callbacks.
+
+### Dashboard
+
+22. **The web server keeps the session.** The API's tokens are in httpOnly, SameSite=Strict cookies, and the server adds them to requests it passes on. Requests that change something also need the `x-asili-request` header, which other sites can't send. This uses the API's existing sign-in, so the API didn't change.
+23. **Pages are client components that call this site's `/api`**, like the verify pages. The browser tests can then stand in for the API.
+24. **The plot map has no background map,** so plot locations aren't sent to a tile service. `TODO(confirm-with-partner)`: whether the pilot needs one.
+25. **Forms take IDs** for lots, organisations and farmers. The dashboard is for staff and the pilot, not a finished design.
+26. **Auditors can read lots shared with their organisation** (`LOT_VIEWERS`), as the spec's roles say. They still can't see flags or settings.
+27. **Lists can be newest first** with `order=desc`. `GET /deliveries` and `GET /plots/map` are new, for the dashboard.
+
+### Metrics
+
+28. **Every metric is a direct count,** for one organisation or the whole platform. The tests compare each one with a separate Prisma count for a new cooperative, because test files share one database.
+29. **"Kg traced" is kilograms delivered,** per crop. "Plots mapped" leaves out rejected plots.
+30. **Verify page views are counted by the API,** per day and page, with nothing about the visitor. They count requests, so "Check again" counts again. They belong to no organisation, so they're always for the whole platform.
+31. **Metrics need a sign-in.** They're for the grant application, so they're shared as the CSV, not on a public page.
+
 ## Milestone 6 (8 December 2026)
 
 ### Packages and tools

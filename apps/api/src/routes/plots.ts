@@ -64,6 +64,23 @@ export function registerPlotRoutes(app: FastifyInstance, { db, privacy }: AppCon
     return { items: plots.map((plot) => ({ ...plot, areaHa: plot.areaHa?.toFixed(4) ?? null })) };
   });
 
+  /**
+   * The cooperative's plots with their shapes, for the dashboard map, at most 5,000. Exact
+   * locations, so only for the cooperative and admins, like every plot endpoint here.
+   */
+  app.get('/plots/map', readOptions, async (request) => {
+    const plots = await db.$queryRaw<
+      { id: string; crop: string; status: string; areaHa: string | null; geometry: unknown }[]
+    >`
+      SELECT p."id", p."crop"::text AS "crop", p."status"::text AS "status",
+        p."area_ha"::text AS "areaHa", ST_AsGeoJSON(p."geometry", 6)::jsonb AS "geometry"
+      FROM "plot" p JOIN "farmer" f ON f."id" = p."farmer_id"
+      WHERE ${plotScope(actorOf(request))}
+      ORDER BY p."id"
+      LIMIT 5000`;
+    return { items: plots };
+  });
+
   app.get('/farmers/:id/plots', readOptions, async (request) => {
     const actor = actorOf(request);
     const farmer = await findFarmer(db, actor, idParam(request));

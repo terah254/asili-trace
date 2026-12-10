@@ -3,6 +3,7 @@ import { startAnomalyWorker } from './anomaly.js';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db.js';
+import { startPaymentVerificationWorker } from './mpesa.js';
 import { Privacy } from './privacy.js';
 import { startSmsWorker } from './sms.js';
 
@@ -12,10 +13,12 @@ const app = await buildApp(config, db);
 const stopSms = startSmsWorker(db, new Privacy(config), config, app.log);
 const stopAnchoring = startAnchoringWorker(db, config, app.log);
 const stopAnomaly = startAnomalyWorker(db, config, app.log);
+const stopPayments = startPaymentVerificationWorker(db, config, app.log);
 app.addHook('onClose', async () => {
   stopSms();
   stopAnchoring();
   stopAnomaly();
+  stopPayments();
   await db.$disconnect();
 });
 

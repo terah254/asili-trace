@@ -75,6 +75,16 @@ services:
       ANOMALY_WORKER_INTERVAL_SECONDS: ${ANOMALY_WORKER_INTERVAL_SECONDS:-30}
       # The web app's address, for the verification links in evidence packs.
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:${WEB_HOST_PORT:-3000}}
+      # M-Pesa Daraja checks payment receipts (docs/payments.md). Off unless every setting is set.
+      MPESA_ENV: ${MPESA_ENV:-sandbox}
+      MPESA_CONSUMER_KEY: ${MPESA_CONSUMER_KEY:-}
+      MPESA_CONSUMER_SECRET: ${MPESA_CONSUMER_SECRET:-}
+      MPESA_SHORTCODE: ${MPESA_SHORTCODE:-}
+      MPESA_INITIATOR_NAME: ${MPESA_INITIATOR_NAME:-}
+      MPESA_SECURITY_CREDENTIAL: ${MPESA_SECURITY_CREDENTIAL:-}
+      MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
+      MPESA_CALLBACK_SECRET: ${MPESA_CALLBACK_SECRET:-}
+      PAYMENT_WORKER_INTERVAL_SECONDS: ${PAYMENT_WORKER_INTERVAL_SECONDS:-60}
     depends_on:
       db:
         condition: service_healthy
