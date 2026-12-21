@@ -45,6 +45,8 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: '4000'
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      ERROR_REPORT_URL: ${ERROR_REPORT_URL:-}
+      DEPLOYMENT_NAME: ${DEPLOYMENT_NAME:-local}
       DATABASE_URL: postgresql://asili:${POSTGRES_PASSWORD}@db:5432/asili_trace
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Run node infra/init-env.mjs to generate the keys}
       APP_ENCRYPTION_KEY_ID: ${APP_ENCRYPTION_KEY_ID:-k1}
