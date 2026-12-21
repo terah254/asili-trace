@@ -25,6 +25,9 @@ overrides:
   # GHSA-96hv-2xvq-fx4p, GHSA-37g9-w4hg-h9qr and GHSA-58qx-3vcg-4xpx. The Hiero SDK's ethers 6.16.0
   # pins ws 8.17.1, which is affected. 8.23.1 is the same major version.
   'ethers>ws': 8.23.1
+  # GHSA advisories for protobufjs 8.0.0 to 8.7.2 (unbounded recursion, oversized integers,
+  # decoding across message boundaries). The Hiero SDK 2.91.0 pins 8.6.6. 8.8.1 is the same major.
+  'protobufjs@>=8.0.0 <8.8.0': 8.8.1
   # The Hiero SDK's crypto package lists expo-crypto as an optional peer, for React Native. pnpm
   # links the field app's copy, which would put Expo into the API. The API runs on Node.js.
   '@hiero-ledger/cryptography>expo-crypto': '-'
