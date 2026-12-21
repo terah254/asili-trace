@@ -12,6 +12,7 @@ import type { Config } from './config.js';
 import type { AppContext } from './context.js';
 import type { Db } from './db.js';
 import { ApiError, registerErrorHandling } from './errors.js';
+import { errorReportingHook, postTo, type ErrorReportSender } from './monitoring.js';
 import { Privacy } from './privacy.js';
 import { registerComplianceRoutes } from './routes/compliance.js';
 import { registerDeliveryRoutes } from './routes/deliveries.js';
@@ -30,6 +31,8 @@ import { redactWebhookUrl, registerWebhookRoutes } from './routes/webhooks.js';
 /** Services the API calls. Tests pass fakes. */
 export interface AppServices {
   readonly complianceAgent?: ComplianceAgent | null;
+  /** Where error reports go. By default, ERROR_REPORT_URL if it's set. */
+  readonly errorReport?: ErrorReportSender | null;
 }
 
 /** Builds the API without listening on a port, so tests can call it in-process. */
@@ -38,11 +41,20 @@ export async function buildApp(
   db: Db,
   services: AppServices = {},
 ): Promise<FastifyInstance> {
+  const sendReport =
+    services.errorReport !== undefined
+      ? services.errorReport
+      : config.ERROR_REPORT_URL
+        ? postTo(config.ERROR_REPORT_URL)
+        : null;
   const app = Fastify({
     // Fastify's built-in logger is pino, which writes structured JSON. Request bodies and headers
     // aren't logged.
     logger: {
       level: config.LOG_LEVEL,
+      ...(sendReport
+        ? { hooks: { logMethod: errorReportingHook(sendReport, config.DEPLOYMENT_NAME) } }
+        : {}),
       serializers: {
         // Fastify's usual request fields, with the callback secret hidden.
         req: (request: FastifyRequest) => ({

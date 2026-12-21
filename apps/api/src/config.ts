@@ -69,6 +69,16 @@ const configSchema = z
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
+    /**
+     * Error and fatal log entries are also posted here as JSON, with only safe fields
+     * (src/monitoring.ts), such as to a chat webhook or an error tracker. Off if empty.
+     */
+    ERROR_REPORT_URL: optional(z.url({ protocol: /^https$/ })),
+    /** Names this installation in error reports, such as pilot or staging. */
+    DEPLOYMENT_NAME: z
+      .string()
+      .regex(/^[a-z0-9-]{1,40}$/)
+      .default('local'),
 
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
 
