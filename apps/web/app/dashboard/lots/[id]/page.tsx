@@ -3,8 +3,19 @@
 import { COMPLIANCE_DISCLAIMER } from '@asili-trace/shared';
 import { useParams } from 'next/navigation';
 import type { FormEvent } from 'react';
+import { Icon } from '../../../icons';
 import { useMe } from '../../layout';
-import { api, formValues, kenyaTime, shortId, Show, Table, useAction, useApi } from '../../ui';
+import {
+  api,
+  formValues,
+  kenyaTime,
+  Pill,
+  shortId,
+  Show,
+  Table,
+  useAction,
+  useApi,
+} from '../../ui';
 import type { Lot } from '../page';
 
 interface LotDetail extends Lot {
@@ -57,10 +68,19 @@ export default function LotPage() {
       {(lot) => (
         <>
           <h1>Lot {lot.code}</h1>
-          <p className="lead">
-            {lot.crop}, {lot.productForm.replace(/_/g, ' ')} · {lot.status} · {lot.availableKg} kg
-            available of {lot.producedKg} kg
-          </p>
+          <div className="lot-summary">
+            <span className="pill accent-leaf">
+              {lot.crop}, {lot.productForm.replace(/_/g, ' ')}
+            </span>
+            <Pill value={lot.status} />
+          </div>
+          <label className="meter">
+            {lot.availableKg} kg available of {lot.producedKg} kg
+            <progress
+              max={Math.max(Number(lot.producedKg) || 0, Number(lot.availableKg) || 0, 1)}
+              value={Number(lot.availableKg) || 0}
+            />
+          </label>
           {feedback}
 
           <h2>Inputs</h2>
@@ -165,9 +185,9 @@ export default function LotPage() {
             rowKey={(row) => row.id}
             empty="No flags."
             columns={[
-              { title: 'Severity', cell: (row) => row.severity },
+              { title: 'Severity', cell: (row) => <Pill value={row.severity} /> },
               { title: 'Problem', cell: (row) => row.message },
-              { title: 'Status', cell: (row) => row.status },
+              { title: 'Status', cell: (row) => <Pill value={row.status} /> },
             ]}
           />
 
@@ -192,19 +212,23 @@ export default function LotPage() {
             </button>
           ) : null}
           {canDownload ? (
-            <p>
-              <a href={`/api/lots/${lot.id}/eudr-geojson`} download>
+            <p className="actions">
+              <a href={`/api/lots/${lot.id}/eudr-geojson`} download className="btn btn-sun">
+                <Icon name="download" />
                 Download the EUDR GeoJSON file
-              </a>{' '}
-              ·{' '}
-              <a href={`/api/lots/${lot.id}/evidence-pack`} download>
+              </a>
+              <a href={`/api/lots/${lot.id}/evidence-pack`} download className="btn btn-sun">
+                <Icon name="download" />
                 Download the evidence pack (ZIP)
               </a>
             </p>
           ) : null}
           {canCheck || canDownload ? <p className="note">{COMPLIANCE_DISCLAIMER}</p> : null}
-          <p>
-            <a href={`/verify/lot/${lot.code}`}>Check this lot’s history against Hedera</a>
+          <p className="actions">
+            <a href={`/verify/lot/${lot.code}`} className="btn btn-sky">
+              <Icon name="check" />
+              Check this lot’s history against Hedera
+            </a>
           </p>
         </>
       )}

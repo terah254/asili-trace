@@ -1,7 +1,7 @@
 'use client';
 
 import { useMe } from '../layout';
-import { api, kenyaTime, Show, Table, useAction, useApi } from '../ui';
+import { api, kenyaTime, Pill, Show, Table, useAction, useApi } from '../ui';
 
 interface Dispatch {
   id: string;
@@ -52,8 +52,11 @@ export default function Dispatches() {
               },
               {
                 title: 'Direction',
-                cell: (row) =>
-                  row.toOrganisationId === me.organisation?.id ? 'Incoming' : 'Outgoing',
+                cell: (row) => (
+                  <Pill
+                    value={row.toOrganisationId === me.organisation?.id ? 'incoming' : 'outgoing'}
+                  />
+                ),
               },
               { title: 'Sent (kg)', cell: (row) => row.dispatchedWeightKg },
               { title: 'Sent', cell: (row) => kenyaTime(row.dispatchedAt) },

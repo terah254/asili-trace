@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
 import { verifierConfig } from '../../../lib/settings';
+import { PublicPage } from '../../site';
 import { EventCheck } from '../checks';
 
 export const metadata: Metadata = { title: 'Check a record · Asili Trace' };
@@ -10,9 +11,13 @@ export default async function VerifyEventPage(props: PageProps<'/verify/[eventId
   await connection();
   const { eventId } = await props.params;
   return (
-    <main>
-      <h1>Check a record</h1>
+    <PublicPage
+      kicker="Independent check"
+      icon="check"
+      title="Check a record"
+      intro="Your browser checks this record against Hedera’s public ledger itself, without trusting Asili Trace’s server."
+    >
       <EventCheck eventId={eventId} config={verifierConfig()} />
-    </main>
+    </PublicPage>
   );
 }

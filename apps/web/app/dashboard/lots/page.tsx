@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { FormEvent } from 'react';
 import { useMe } from '../layout';
-import { api, formValues, kenyaTime, Show, Table, useAction, useApi } from '../ui';
+import { api, formValues, kenyaTime, Pill, Show, Table, useAction, useApi } from '../ui';
 
 export interface Lot {
   id: string;
@@ -72,13 +72,17 @@ export default function Lots() {
             columns={[
               {
                 title: 'Lot',
-                cell: (row) => <Link href={`/dashboard/lots/${row.id}`}>{row.code}</Link>,
+                cell: (row) => (
+                  <Link href={`/dashboard/lots/${row.id}`} className="lot-code">
+                    {row.code}
+                  </Link>
+                ),
               },
               {
                 title: 'Crop',
                 cell: (row) => `${row.crop}, ${row.productForm.replace(/_/g, ' ')}`,
               },
-              { title: 'Status', cell: (row) => row.status },
+              { title: 'Status', cell: (row) => <Pill value={row.status} /> },
               { title: 'Available (kg)', cell: (row) => row.availableKg },
               {
                 title: 'Held by',
