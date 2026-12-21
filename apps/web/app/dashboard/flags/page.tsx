@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useMe } from '../layout';
-import { api, kenyaTime, shortId, Show, Table, useAction, useApi } from '../ui';
+import { api, kenyaTime, Pill, shortId, Show, Table, useAction, useApi } from '../ui';
 
 interface Flag {
   id: string;
@@ -60,7 +60,7 @@ export default function Flags() {
             empty={`No ${status} flags.`}
             columns={[
               { title: 'Raised', cell: (row) => kenyaTime(row.createdAt) },
-              { title: 'Severity', cell: (row) => row.severity },
+              { title: 'Severity', cell: (row) => <Pill value={row.severity} /> },
               { title: 'On', cell: (row) => `${row.entityType} ${shortId(row.entityId)}` },
               { title: 'Problem', cell: (row) => row.message },
               {

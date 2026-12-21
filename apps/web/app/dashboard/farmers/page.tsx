@@ -1,6 +1,6 @@
 'use client';
 
-import { Show, Table, useApi } from '../ui';
+import { Pill, Show, Table, useApi } from '../ui';
 
 interface Farmer {
   id: string;
@@ -25,7 +25,10 @@ export default function Farmers() {
             columns={[
               { title: 'Member number', cell: (row) => row.memberNumber },
               { title: 'Name', cell: (row) => row.fullName },
-              { title: 'Consent', cell: (row) => (row.hasActiveConsent ? 'Active' : 'Withdrawn') },
+              {
+                title: 'Consent',
+                cell: (row) => <Pill value={row.hasActiveConsent ? 'active' : 'withdrawn'} />,
+              },
             ]}
           />
         )}

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useMe } from '../layout';
-import { api, formValues, kenyaTime, Show, Table, useAction, useApi } from '../ui';
+import { api, formValues, kenyaTime, Pill, Show, Table, useAction, useApi } from '../ui';
 
 interface Payment {
   id: string;
@@ -189,7 +189,7 @@ export default function Payments() {
                 cell: (row) => `${row.deliveryIds.length} (${row.weightKg} kg)`,
               },
               { title: 'Matched by', cell: (row) => MATCHES[row.matchMethod] ?? row.matchMethod },
-              { title: 'M-Pesa check', cell: (row) => row.verificationStatus },
+              { title: 'M-Pesa check', cell: (row) => <Pill value={row.verificationStatus} /> },
             ]}
           />
         )}

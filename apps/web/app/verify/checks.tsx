@@ -118,10 +118,10 @@ const SYMBOLS = { pass: '✓', fail: '✗', wait: '…' } as const;
 export function Verdict(props: { tone: 'pass' | 'fail' | 'wait'; title: string; text: string }) {
   return (
     <section className={`verdict verdict-${props.tone}`} role="status" aria-live="polite">
-      <p className="verdict-title">
-        <span aria-hidden="true">{SYMBOLS[props.tone]} </span>
-        {props.title}
-      </p>
+      <span className="verdict-icon" aria-hidden="true">
+        {SYMBOLS[props.tone]}
+      </span>
+      <p className="verdict-title">{props.title}</p>
       <p>{props.text}</p>
     </section>
   );
@@ -150,9 +150,17 @@ function Checks({
       <ul className="checks">
         {status.result.checks.map((check) => (
           <li key={check.name} className={check.ok ? 'pass' : 'fail'}>
-            <span aria-hidden="true">{check.ok ? '✓' : '✗'} </span>
-            <strong>{CHECK_TITLES[check.name]}.</strong>{' '}
-            {check.ok ? passed[check.name] : check.reason ? failureText(check.reason, config) : ''}
+            <span className="check-mark" aria-hidden="true">
+              {check.ok ? '✓' : '✗'}
+            </span>
+            <span className="check-body">
+              <strong>{CHECK_TITLES[check.name]}.</strong>{' '}
+              {check.ok
+                ? passed[check.name]
+                : check.reason
+                  ? failureText(check.reason, config)
+                  : ''}
+            </span>
           </li>
         ))}
       </ul>
@@ -251,7 +259,12 @@ export function EventCheck({ eventId, config }: { eventId: string; config: Verif
   }, [eventId, config]);
   const { result, run } = useCheck(load);
 
-  if (result.state === 'loading') return <p role="status">Checking the record against Hedera…</p>;
+  if (result.state === 'loading')
+    return (
+      <p role="status" className="loading">
+        Checking the record against Hedera…
+      </p>
+    );
   if (result.state === 'error')
     return <Verdict tone="wait" title="Can’t check" text={result.message} />;
   const { item, status } = result.value;
@@ -261,7 +274,7 @@ export function EventCheck({ eventId, config }: { eventId: string; config: Verif
       <Checks item={item} status={status} config={config} />
       {complianceRecord(item) ? <ComplianceDetails record={complianceRecord(item)!} /> : null}
       <Details item={item} />
-      <button type="button" onClick={run}>
+      <button type="button" className="btn-sky" onClick={run}>
         Check again
       </button>
     </>
@@ -313,7 +326,11 @@ export function useLotCheck(lot: string, config: VerifierConfig) {
 export function LotCheck({ lot, config }: { lot: string; config: VerifierConfig }) {
   const { result, run } = useLotCheck(lot, config);
   if (result.state === 'loading')
-    return <p role="status">Checking the lot’s history against Hedera…</p>;
+    return (
+      <p role="status" className="loading">
+        Checking the lot’s history against Hedera…
+      </p>
+    );
   if (result.state === 'error')
     return <Verdict tone="wait" title="Can’t check" text={result.message} />;
   const { body, statuses } = result.value;
@@ -331,7 +348,9 @@ export function LotCheck({ lot, config }: { lot: string; config: VerifierConfig 
           const shown = verdict(statuses[index]!, config);
           return (
             <li key={item.event.id} className={`history-${shown.tone}`}>
-              <span aria-hidden="true">{SYMBOLS[shown.tone]} </span>
+              <span className="history-mark" aria-hidden="true">
+                {SYMBOLS[shown.tone]}
+              </span>
               <Link href={`/verify/${item.event.id}`}>{eventLabel(item.event.type)}</Link>
               {risks[index] ? (
                 <span className="risk">
@@ -347,7 +366,7 @@ export function LotCheck({ lot, config }: { lot: string; config: VerifierConfig 
         })}
       </ol>
       {risks.some(Boolean) ? <p className="note">{COMPLIANCE_DISCLAIMER}</p> : null}
-      <button type="button" onClick={run}>
+      <button type="button" className="btn-sky" onClick={run}>
         Check again
       </button>
     </>

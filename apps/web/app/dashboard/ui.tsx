@@ -79,7 +79,12 @@ export function Show<T>({
   result: Loaded<T>;
   children: (value: T) => ReactNode;
 }) {
-  if (result.state === 'loading') return <p role="status">Loading…</p>;
+  if (result.state === 'loading')
+    return (
+      <p role="status" className="loading">
+        Loading…
+      </p>
+    );
   if (result.state === 'error')
     return (
       <p role="alert" className="error">
@@ -87,6 +92,43 @@ export function Show<T>({
       </p>
     );
   return <>{children(result.value)}</>;
+}
+
+const PILL_ACCENTS: Record<string, 'leaf' | 'sun' | 'cherry' | 'sky'> = {
+  // Lots and dispatches
+  open: 'sun',
+  closed: 'sky',
+  dispatched: 'cherry',
+  received: 'leaf',
+  // Flags
+  low: 'leaf',
+  medium: 'sun',
+  high: 'cherry',
+  explained: 'sky',
+  resolved: 'leaf',
+  incoming: 'leaf',
+  outgoing: 'sun',
+  // Consent and M-Pesa checks
+  active: 'leaf',
+  withdrawn: 'cherry',
+  verified: 'leaf',
+  unverified: 'sun',
+  failed: 'cherry',
+  // Roles
+  admin: 'cherry',
+  coop_manager: 'leaf',
+  clerk: 'leaf',
+  processor: 'sun',
+  exporter: 'sky',
+  auditor: 'sky',
+};
+
+/** A status, severity or role as a coloured pill. The word is always shown as well. */
+export function Pill({ value }: { value: string }) {
+  const accent = PILL_ACCENTS[value];
+  return (
+    <span className={accent ? `pill accent-${accent}` : 'pill'}>{value.replace(/_/g, ' ')}</span>
+  );
 }
 
 export interface Column<T> {
@@ -105,7 +147,7 @@ export function Table<T>({
   empty: string;
   rowKey: (row: T) => string;
 }) {
-  if (rows.length === 0) return <p>{empty}</p>;
+  if (rows.length === 0) return <p className="empty">{empty}</p>;
   return (
     <div className="table-wrap">
       <table>
