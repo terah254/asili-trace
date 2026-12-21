@@ -13,6 +13,8 @@ const GENERATED_KEYS = [
   'APP_HMAC_SECRET',
   'JWT_SECRET',
   'AT_CALLBACK_SECRET',
+  // Any 32 random bytes are a valid Ed25519 private key.
+  'AGENT_SIGNING_KEY',
 ];
 
 const directory = resolve(process.argv[2] ?? '.');

@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,6 +33,18 @@ describe('infra/init-env.mjs', () => {
     const config = loadConfig(env as NodeJS.ProcessEnv);
     expect(config.APP_ENCRYPTION_KEY).toHaveLength(32);
     for (const key of KEYS) expect(output).not.toContain(env[key]);
+  });
+
+  it('makes an Ed25519 signing key for the compliance agent', () => {
+    run();
+    const key = readEnv().AGENT_SIGNING_KEY ?? '';
+    // Any 32 bytes are an Ed25519 private key. Node reads it as one, which proves the length.
+    const seed = Buffer.from(key, 'base64');
+    expect(seed).toHaveLength(32);
+    const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
+    expect(createPrivateKey({ key: der, format: 'der', type: 'pkcs8' }).asymmetricKeyType).toBe(
+      'ed25519',
+    );
   });
 
   it('changes nothing when run again', () => {
