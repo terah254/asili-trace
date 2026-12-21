@@ -182,13 +182,20 @@ The ML service's compliance agent checks plots' deforestation risk with Whisp, a
 - **Tests:** unit tests don't need a database. Integration tests call the real API with a real PostGIS database, and fail if there isn't one. They apply every migration, check that the database matches `schema.prisma`, and test simultaneous requests.
 - **CI:** the TypeScript job runs all unit, integration and browser tests, with the same PostGIS image as Docker Compose. The ML job runs the Python checks. The Compose job starts the whole stack, creates an admin, signs in and calls a protected endpoint.
 
-This is a local development and CI setup, not a production deployment. Rate limits are kept in memory, so each API process counts requests separately. Running more than one needs a shared store.
+Docker Compose is the local development, CI and pilot setup. For the pilot it needs an https proxy in front ([runbook](runbook.md#deploying)). Rate limits are kept in memory, so each API process counts requests separately. Running more than one needs a shared store.
 
-## What's planned
+## Operations
 
-| Milestone | Main additions                                  |
-| --------- | ----------------------------------------------- |
-| M8        | Security hardening, backups and pilot readiness |
+The [runbook](runbook.md) covers deploying, health checks, error reports, backups and restores. The [security review](security.md) lists what the platform does for each OWASP ASVS level 1 requirement, and its known limits.
+
+| Setting            | What it's for                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `ERROR_REPORT_URL` | Error log entries are also posted here, with only safe fields ([runbook](runbook.md#being-told-about-errors)) |
+| `DEPLOYMENT_NAME`  | Names this installation in error reports                                                                      |
+
+- **Web security headers:** `apps/web/proxy.ts` sets a Content Security Policy with a new nonce for every page, and the other headers in [security.md](security.md#http-security-chapter-14--3-13).
+- **Backups:** `node infra/backup.mjs` backs up, restores into a new database, and tests a restore. CI runs the restore test after the demo fills the database.
+- **Demo:** `apps/api/src/cli/demo.ts` runs the [5-minute demo](demo.md) through the API.
 
 ## Rules for every milestone
 

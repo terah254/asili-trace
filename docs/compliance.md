@@ -61,7 +61,7 @@ The ML service's `WHISP_MODE` setting chooses the mode:
 
 ### Set up the signing key
 
-The agent checks nothing until it has a key. Generate one in `services/ml`:
+The agent checks nothing until it has a key. `node infra/init-env.mjs` generates one in `.env`, as for the other keys. To make one yourself, run this in `services/ml`:
 
 ```sh
 uv run python -m app.cli agent-key

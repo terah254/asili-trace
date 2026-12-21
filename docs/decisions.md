@@ -2,6 +2,45 @@
 
 Choices made where the spec was unclear, or where current tools and the spec didn't match. Newest milestone first.
 
+## Milestone 8 (21 December 2026)
+
+### Security review
+
+1. **ASVS level 1, as a self-review.** [security.md](security.md) checks each relevant requirement against the code, with the evidence. It isn't a penetration test. Someone independent should test the deployed pilot.
+2. **The web app now sends security headers.** Before this, the pages had none. A new nonce on every request lets only the page's own scripts run, with no `unsafe-inline`, following the Next.js 16 guide for `proxy.ts`. `connect-src` allows only the site and the configured mirror node. HSTS and `upgrade-insecure-requests` are only sent over https, so local http keeps working.
+3. **Every page now renders per request,** because a page built in advance can't carry the nonce. The site is small, and most pages already rendered per request.
+4. **No multi-factor sign-in yet.** ASVS level 1 doesn't require it. It's recommended for admins before the pilot.
+
+### Dependencies
+
+5. **Audits run in CI.** `pnpm audit --audit-level high` and `pip-audit` 2.10.1, as the spec asks. Moderate npm findings don't fail CI, but [security.md](security.md#dependency-audit-21-december-2026) lists each one and why it stays.
+6. **protobufjs is overridden to 8.8.1**, the same major version, because the Hedera SDK 2.91.0 pins 8.6.6, which has three advisories. The Hedera tests still pass.
+7. **minimatch and css-what stay.** They're in the field app's build tools and SVG library, and their fixes are in major versions that Expo and react-native-svg don't accept. Neither reads input from outside the app.
+
+### Monitoring and rate limits
+
+8. **Error reports come from the logs.** Everything that needs attention was already logged at error level: failed requests and workers, and unconfirmed anchor batches. A pino `logMethod` hook posts those entries to `ERROR_REPORT_URL`, with only an allow-list of codes and IDs, so no error tracker's SDK is added and nothing personal is sent. Reports follow `LOG_LEVEL`, and are capped at 30 a minute.
+9. **Heavy requests get 10 a minute per address:** statement imports, evidence packs, GeoJSON files, risk checks and the metrics CSV. Everything else keeps 300, and sign-in 10.
+10. **Limits stay in memory.** One API process is enough for the pilot. More would need Redis.
+
+### Backups
+
+11. **`pg_dump`'s custom format, through the `db` container,** so the backup tools match the database's version, and nothing needs installing on the host. A SHA-256 file is written next to each backup, and `pg_restore --list` reads each new backup back.
+12. **Restores always go into a new database,** in one transaction. Switching to it is a deliberate step in the runbook, so a restore can't damage the live database.
+13. **The restore test compares more than row counts:** event hashes, plot shapes, PostGIS, the triggers, and that the append-only rule still refuses a change. CI runs it after the demo fills the database.
+14. **Keys are never in a backup.** Without `APP_ENCRYPTION_KEY` and `APP_HMAC_SECRET` a backup can't be read, so the runbook says to keep `.env` safe, apart from the backups.
+
+### Demo
+
+15. **The demo uses the real API over HTTP,** as staff would, from inside the API container. It checks the result against the public mirror node with the same code the verify page uses. Seed data and demo are one script: `--no-hedera` only seeds, for CI.
+16. **Demo users get random passwords that are never shown.** The presenter uses the admin account on the dashboard, which sees everything.
+17. **Demo farmers have no phone numbers,** so the demo never sends an SMS to a real phone.
+18. **`infra/init-env.mjs` now generates `AGENT_SIGNING_KEY`,** since any 32 random bytes are an Ed25519 key. A new stack signs mock risk checks without extra setup.
+
+### Docs
+
+19. **The clerk's guide uses the app's own button names,** in English and Swahili, so it matches the screens. The Swahili needs a native speaker's check, like the app's (`TODO(confirm-with-partner)`).
+
 ## Milestone 7 (9 December 2026)
 
 ### Payments
