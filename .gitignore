@@ -35,3 +35,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# Database backups (infra/backup.mjs). They hold personal data.
+/backups/

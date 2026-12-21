@@ -16,3 +16,6 @@ apps/field/ios
 **/.ruff_cache
 **/.env
 **/.env.*
+
+# Database backups hold personal data (infra/backup.mjs).
+backups
