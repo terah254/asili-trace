@@ -8,6 +8,12 @@ export const COOP_STAFF = ['clerk', 'coop_manager'] as const satisfies readonly 
 /** Admins can read every cooperative's data, but can't record any. */
 export const COOP_READERS = [...COOP_STAFF, 'admin'] as const satisfies readonly UserRole[];
 
+/**
+ * A lower rate limit for requests that take much more work than usual, such as building an
+ * evidence pack or importing a statement: per address, as for the general limit.
+ */
+export const HEAVY_RATE_LIMIT = { max: 10, timeWindow: '1 minute' } as const;
+
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 const idParamsSchema = z.object({ id: z.uuid() });

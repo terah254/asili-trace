@@ -19,7 +19,7 @@ import {
   requireCoordinateAccess,
 } from '../evidence.js';
 import { findLot } from '../lots.js';
-import { COOP_READERS, idParam } from './common.js';
+import { COOP_READERS, HEAVY_RATE_LIMIT, idParam } from './common.js';
 
 // Deforestation risk checks (SPEC section 7.6), the EUDR GeoJSON export and the evidence pack
 // (SPEC section 7.7). Everything here shows or uses plots' exact locations.
@@ -62,7 +62,7 @@ export function registerComplianceRoutes(
   /** Checks one plot. Only its cooperative's manager can. */
   app.post(
     '/plots/:id/compliance-checks',
-    { config: { access: ['coop_manager'] } },
+    { config: { access: ['coop_manager'], rateLimit: HEAVY_RATE_LIMIT } },
     async (request, reply) => {
       const cooperativeId = cooperativeOf(actorOf(request));
       const [plot] = await selectExportPlots(db, [idParam(request)]);
@@ -93,7 +93,7 @@ export function registerComplianceRoutes(
    */
   app.post(
     '/lots/:id/compliance-checks',
-    { config: { access: CHECKERS } },
+    { config: { access: CHECKERS, rateLimit: HEAVY_RATE_LIMIT } },
     async (request, reply) => {
       const actor = actorOf(request);
       const { recheck } = lotCheckSchema.parse(request.body ?? undefined);
@@ -122,42 +122,50 @@ export function registerComplianceRoutes(
   );
 
   /** The EUDR GeoJSON file for a lot. Refused if it would leave any plot out. */
-  app.get('/lots/:id/eudr-geojson', { config: { access: EXPORTERS } }, async (request, reply) => {
-    const actor = actorOf(request);
-    const lot = await findLot(db, actor, idParam(request));
-    const { plots } = await contributingPlots(db, lot.id);
-    requireCoordinateAccess(actor, plots);
-    const result = buildEudrExport(plots);
-    requireCompleteExport(result);
-    return reply
-      .type('application/geo+json')
-      .header(
-        'content-disposition',
-        `attachment; filename="${exportFileName(lot, 'eudr.geojson')}"`,
-      )
-      .send(result.text);
-  });
+  app.get(
+    '/lots/:id/eudr-geojson',
+    { config: { access: EXPORTERS, rateLimit: HEAVY_RATE_LIMIT } },
+    async (request, reply) => {
+      const actor = actorOf(request);
+      const lot = await findLot(db, actor, idParam(request));
+      const { plots } = await contributingPlots(db, lot.id);
+      requireCoordinateAccess(actor, plots);
+      const result = buildEudrExport(plots);
+      requireCompleteExport(result);
+      return reply
+        .type('application/geo+json')
+        .header(
+          'content-disposition',
+          `attachment; filename="${exportFileName(lot, 'eudr.geojson')}"`,
+        )
+        .send(result.text);
+    },
+  );
 
   /** The evidence pack (ZIP). Made even if some plots can't be exported, and then says so. */
-  app.get('/lots/:id/evidence-pack', { config: { access: EXPORTERS } }, async (request, reply) => {
-    const actor = actorOf(request);
-    const lot = await findLot(db, actor, idParam(request));
-    const { plots } = await contributingPlots(db, lot.id);
-    requireCoordinateAccess(actor, plots);
-    if (plots.length === 0) {
-      throw new ApiError(
-        422,
-        'no_plots',
-        'No deliveries, and so no plots, have gone into this lot',
-      );
-    }
-    const zip = await buildEvidencePack(db, config, lot);
-    return reply
-      .type('application/zip')
-      .header(
-        'content-disposition',
-        `attachment; filename="${exportFileName(lot, 'evidence-pack.zip')}"`,
-      )
-      .send(Buffer.from(zip));
-  });
+  app.get(
+    '/lots/:id/evidence-pack',
+    { config: { access: EXPORTERS, rateLimit: HEAVY_RATE_LIMIT } },
+    async (request, reply) => {
+      const actor = actorOf(request);
+      const lot = await findLot(db, actor, idParam(request));
+      const { plots } = await contributingPlots(db, lot.id);
+      requireCoordinateAccess(actor, plots);
+      if (plots.length === 0) {
+        throw new ApiError(
+          422,
+          'no_plots',
+          'No deliveries, and so no plots, have gone into this lot',
+        );
+      }
+      const zip = await buildEvidencePack(db, config, lot);
+      return reply
+        .type('application/zip')
+        .header(
+          'content-disposition',
+          `attachment; filename="${exportFileName(lot, 'evidence-pack.zip')}"`,
+        )
+        .send(Buffer.from(zip));
+    },
+  );
 }

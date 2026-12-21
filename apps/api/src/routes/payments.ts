@@ -8,7 +8,7 @@ import { notFound, unprocessable } from '../errors.js';
 import { recordTransactionStatusResult } from '../mpesa.js';
 import { importStatement, paymentInclude, paymentView, recordPayment } from '../payments.js';
 import { StatementError } from '../statement.js';
-import { idParam, pageQuery } from './common.js';
+import { HEAVY_RATE_LIMIT, idParam, pageQuery } from './common.js';
 import { findFarmer } from './farmers.js';
 
 // Payments (SPEC section 7.9). Cooperative managers record and import them. Admins can read them.
@@ -56,7 +56,7 @@ export function registerPaymentRoutes(
   /** Imports the cooperative's M-Pesa statement. Returns what happened to each row. */
   app.post(
     '/payments/import',
-    { config: { access: MANAGERS }, bodyLimit: IMPORT_BODY_LIMIT },
+    { config: { access: MANAGERS, rateLimit: HEAVY_RATE_LIMIT }, bodyLimit: IMPORT_BODY_LIMIT },
     async (request) => {
       const { csv, preview } = importStatementSchema.parse(request.body);
       try {
