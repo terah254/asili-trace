@@ -116,6 +116,20 @@ function square(centre: Position, sideM: number) {
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
+/**
+ * Times for the supply chain's steps, in order: the first 30 minutes ago, after the deliveries,
+ * then 3 minutes apart, all in the past. The demo makes them within seconds, so without this the
+ * origin page would show a lot being sent on before it was received.
+ */
+const nextStepAt = (() => {
+  let next = 30;
+  return () => {
+    const at = minutesAgo(next);
+    next -= 3;
+    return at;
+  };
+})();
+
 interface Lot {
   id: string;
   code: string;
@@ -301,14 +315,14 @@ async function send(
 ): Promise<Lot> {
   const sent = await ok<Lot>(from, 'POST', `/lots/${lot.id}/dispatch`, {
     toOrganisationId,
-    dispatchedAt: minutesAgo(2),
+    dispatchedAt: nextStepAt(),
   });
   if (!to) return sent;
   const dispatch = sent.dispatches.at(-1);
   if (!dispatch) throw new DemoError('The dispatch was not recorded');
   return ok<Lot>(to, 'POST', `/dispatches/${dispatch.id}/receive`, {
     receivedWeightKg: dispatch.dispatchedWeightKg,
-    receivedAt: minutesAgo(1),
+    receivedAt: nextStepAt(),
   });
 }
 
@@ -323,7 +337,7 @@ async function transform(
   const inputKg = Number(lot.availableKg);
   const result = await ok<{ outputs: { id: string }[] }>(session, 'POST', '/transformations', {
     process: step,
-    performedAt: minutesAgo(1),
+    performedAt: nextStepAt(),
     inputs: [{ lotId: lot.id, weightKg: inputKg.toFixed(3) }],
     outputs: [{ productForm, weightKg: (inputKg * yieldRatio).toFixed(3) }],
   });
