@@ -88,8 +88,9 @@ Status: ✅ done, ⚠️ done with a limit to know about, 🔲 for the pilot's d
 
 ### Dependency audit (21 December 2026)
 
-- **npm** (`pnpm audit`): no high or critical advisories. Two fixes were applied:
+- **npm** (`pnpm audit`): no high or critical advisories. Three fixes were applied:
   - protobufjs, used by the Hedera SDK, is overridden from 8.6.6 to 8.8.1, for a moderate advisory.
+  - mysql2, which the Prisma command-line tool includes for MySQL databases, is overridden from 3.24.4 to 3.27.0, for a high one ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)). Asili Trace uses PostgreSQL, so it never runs.
   - plist, used by Expo's config plugins through `simple-plist`, is overridden from 3.1.1 to 5.2.2, for a high one ([GHSA-rwwr-mcmf-whxp](https://github.com/advisories/GHSA-rwwr-mcmf-whxp)). 3.1.1 has no binary parser, where the flaw is, but the advisory covers every version before 5.0.1.
 
   Five moderate advisories remain, all in the field app's build tools and SVG library, with no fix in a version they accept:
