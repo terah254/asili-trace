@@ -28,6 +28,11 @@ overrides:
   # GHSA advisories for protobufjs 8.0.0 to 8.7.2 (unbounded recursion, oversized integers,
   # decoding across message boundaries). The Hiero SDK 2.91.0 pins 8.6.6. 8.8.1 is the same major.
   'protobufjs@>=8.0.0 <8.8.0': 8.8.1
+  # GHSA-rwwr-mcmf-whxp, in plist's binary parser. Expo's config plugins reach plist 3.1.1 through
+  # xcode and simple-plist 1.3.1, which has no newer version. 3.1.1 has no binary parser, but the
+  # advisory covers every version before 5.0.1. plist 5 is an ES module: Node.js 24 can require()
+  # it, and simple-plist only calls its named parse and build.
+  'simple-plist>plist': 5.2.2
   # The Hiero SDK's crypto package lists expo-crypto as an optional peer, for React Native. pnpm
   # links the field app's copy, which would put Expo into the API. The API runs on Node.js.
   '@hiero-ledger/cryptography>expo-crypto': '-'
