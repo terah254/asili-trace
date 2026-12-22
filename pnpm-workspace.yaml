@@ -22,6 +22,9 @@ allowBuilds:
 overrides:
   # GHSA-7589-6fvf-x4pw. Prisma 7.10.1's command-line tool pins effect 3.20.0, which is affected.
   '@prisma/config>effect': 3.22.5
+  # GHSA-f763-mv98-7rv9. Prisma 7.10.1's command-line tool pins mysql2 3.24.4, which is affected.
+  # It's only for MySQL databases, and Asili Trace uses PostgreSQL. 3.27.0 is the same major.
+  'prisma>mysql2': 3.27.0
   # GHSA-96hv-2xvq-fx4p, GHSA-37g9-w4hg-h9qr and GHSA-58qx-3vcg-4xpx. The Hiero SDK's ethers 6.16.0
   # pins ws 8.17.1, which is affected. 8.23.1 is the same major version.
   'ethers>ws': 8.23.1
